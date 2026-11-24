@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="웹 성능 최적화 발표 자료 모음">
+  <title>웹 성능 최적화 발표 자료</title>
+  <style>
+    :root { color-scheme: dark; --bg:#09111f; --panel:rgba(19,32,55,.82); --text:#f5f7fb; --muted:#a7b5ce; --accent:#7dd3fc; --accent2:#c4b5fd; }
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; color:var(--text); font-family:Inter,"Noto Sans KR",system-ui,sans-serif; background:radial-gradient(circle at 15% 10%,#16345a 0,transparent 35%),radial-gradient(circle at 85% 90%,#2c1d50 0,transparent 36%),var(--bg); }
+    main { width:min(1120px,calc(100% - 40px)); margin:0 auto; padding:84px 0 64px; }
+    .eyebrow { color:var(--accent); font-size:13px; font-weight:700; letter-spacing:.16em; text-transform:uppercase; }
+    h1 { max-width:760px; margin:18px 0 16px; font-size:clamp(38px,7vw,76px); line-height:1.04; letter-spacing:-.06em; }
+    .intro { max-width:650px; margin:0 0 46px; color:var(--muted); font-size:18px; line-height:1.7; }
+    .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:18px; }
+    .card { display:flex; min-height:290px; flex-direction:column; padding:26px; border:1px solid rgba(255,255,255,.12); border-radius:22px; background:var(--panel); box-shadow:0 18px 50px rgba(0,0,0,.2); transition:transform .25s ease,border-color .25s ease,background .25s ease; }
+    .card:hover { transform:translateY(-7px); border-color:var(--accent); background:rgba(28,46,77,.92); }
+    .number { color:var(--accent2); font:600 14px/1 ui-monospace,SFMono-Regular,monospace; }
+    h2 { margin:42px 0 12px; font-size:25px; letter-spacing:-.04em; }
+    .card p { margin:0; color:var(--muted); line-height:1.6; }
+    a { margin-top:auto; padding-top:28px; color:var(--text); font-weight:700; text-decoration:none; }
+    a span { display:inline-block; margin-left:7px; color:var(--accent); transition:transform .2s; }
+    a:hover span { transform:translateX(5px); }
+    footer { margin-top:58px; color:#71809a; font-size:13px; }
+    @media (max-width:800px) { main { padding-top:56px; } .grid { grid-template-columns:1fr; } .card { min-height:220px; } h2 { margin-top:26px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="eyebrow">Web Performance Deep Dive</div>
+    <h1>프론트엔드 성능 최적화<br>발표 자료</h1>
+    <p class="intro">번들, 서버와 클라이언트, 동영상 로딩 전략을 다루는 발표 자료입니다. 카드를 선택해 인터랙티브 슬라이드를 시작하세요.</p>
+    <section class="grid" aria-label="발표 자료 목록">
+      <article class="card"><div class="number">CH 10</div><h2>코드 스플리팅</h2><p>동적 import와 전략적인 분할 지점으로 초기 로딩을 줄이는 방법</p><a href="presentations/ch10-code-splitting.html">발표 시작 <span>→</span></a></article>
+      <article class="card"><div class="number">CH 11</div><h2>서버와 클라이언트</h2><p>렌더링 경계를 이해하고 클라이언트 로직을 효율적으로 배치하기</p><a href="presentations/ch11-server-client.html">발표 시작 <span>→</span></a></article>
+      <article class="card"><div class="number">CH 13</div><h2>동영상 로딩 전략</h2><p>동영상 콘텐츠의 로딩 비용을 줄이고 사용자 경험을 개선하는 전략</p><a href="presentations/ch13-video-loading.html">발표 시작 <span>→</span></a></article>
+    </section>
+    <footer>Built for GitHub Pages · Free and open on the web</footer>
+  </main>
+</body>
+</html>

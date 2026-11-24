@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>13장 동영상 로딩 전략</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/*
+VOICE: 스터디 발표용 강의 화면, 차분하고 또렷하게
+IDEA: 브라우저 개발자도구의 네트워크 탭처럼 바이트가 언제 얼마나 흐르는지 보여 준다
+PICTURE: 장면마다 페이지 모형과 다운로드 막대가 실제로 움직인다
+COLOUR and TYPE: 리액트 다크(#23272F, 시안 #58C4DC), 색은 의미 고정 / Noto Sans KR + JetBrains Mono
+LAYOUT: 1920x1080 무대를 화면에 맞춰 축소, 좌상단 파트·제목, 우상단 쪽수
+*/
+:root{
+  --bg:#23272F;--bg2:#1B1E24;--panel:#2C313B;--panel2:#353B47;--line:#454C5A;
+  --ink:#F6F7F9;--sub:#B3BBC7;--dim:#8A93A1;
+  --cy:#58C4DC;--or:#F0A35E;--pu:#B4A0F0;--ye:#F5D547;--re:#F0716B;--gr:#7DD87D;--gy:#6B7280;
+  --mono:'JetBrains Mono','DejaVu Sans Mono',Consolas,monospace;
+  --sans:'Noto Sans KR','Noto Sans CJK KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;background:#16181D;overflow:hidden}
+body{font-family:var(--sans);color:var(--ink);-webkit-font-smoothing:antialiased;user-select:none}
+body.idle{cursor:none}
+#stage{position:absolute;left:50%;top:50%;width:1920px;height:1080px;background:var(--bg);transform-origin:0 0;overflow:hidden}
+.slide{position:absolute;inset:0;opacity:0;visibility:hidden;transition:opacity .35s,visibility 0s .35s}
+.slide.active{opacity:1;visibility:visible;transition:opacity .35s}
+.instant,.instant *{transition:none!important;animation-delay:0s!important}
+
+/* header */
+.hd{position:absolute;left:80px;right:80px;top:44px;height:70px;display:flex;align-items:center;gap:22px}
+.tag{font-size:24px;font-weight:700;color:var(--cy);background:rgba(88,196,220,.12);border:2px solid rgba(88,196,220,.35);border-radius:999px;padding:5px 20px;white-space:nowrap}
+.ttl{font-size:44px;font-weight:700;letter-spacing:-.5px;white-space:nowrap}
+.hr{margin-left:auto;display:flex;align-items:center;gap:16px}
+.pg{font-family:var(--mono);font-size:26px;color:var(--sub);white-space:nowrap}
+.concept{font-size:22px;font-weight:700;color:var(--sub);border:2px dashed var(--gy);border-radius:8px;padding:3px 12px}
+.bd{position:absolute;left:80px;right:80px;top:150px;bottom:50px}
+.ab{position:absolute}
+
+/* step visibility */
+[data-s],[data-e]{transition:opacity .5s ease,transform .5s ease}
+[data-s]:not(.on),[data-e]:not(.on){opacity:0;transform:translateY(14px);pointer-events:none}
+.fx-fade:not(.on){transform:none!important}
+
+/* common atoms */
+.mono{font-family:var(--mono)}
+.cy{color:var(--cy)}.or{color:var(--or)}.pu{color:var(--pu)}.ye{color:var(--ye)}.re{color:var(--re)}.gr{color:var(--gr)}.gy{color:var(--gy)}.sub{color:var(--sub)}
+.panel{background:var(--panel);border:2px solid var(--line);border-radius:18px}
+.code{font-family:var(--mono);font-size:24px;line-height:1.55;background:var(--bg2);border:2px solid var(--line);border-radius:14px;padding:20px 26px;color:#D5DAE2;white-space:pre}
+.code .k{color:#9AA4B2}.code .v{color:#E8D9B5}.code .c{color:#7C8595}
+.code .ln{display:block;border-radius:6px;margin:0 -10px;padding:0 10px;transition:background .4s}
+.hl{background:rgba(245,213,71,.18)!important;box-shadow:inset 4px 0 0 var(--ye)}
+mark{background:rgba(245,213,71,.22);color:var(--ye);border-radius:4px;padding:0 4px}
+.pill{display:inline-block;font-size:22px;font-weight:700;border-radius:999px;padding:4px 16px;white-space:nowrap}
+.note{font-size:22px;color:var(--dim)}
+.cbadge{font-size:18px;font-weight:700;color:var(--sub);border:2px dashed var(--gy);border-radius:6px;padding:1px 8px;margin-left:10px;vertical-align:middle}
+.flow{background-image:repeating-linear-gradient(90deg,rgba(255,255,255,.28) 0 14px,transparent 14px 34px);background-size:68px 100%;animation:flow .9s linear infinite}
+@keyframes flow{to{background-position:68px 0}}
+.hatch{background:repeating-linear-gradient(135deg,rgba(240,113,107,.35) 0 10px,rgba(240,113,107,.12) 10px 20px)}
+.hatchg{background:repeating-linear-gradient(135deg,rgba(107,114,128,.35) 0 10px,rgba(107,114,128,.12) 10px 20px)}
+
+/* page mock */
+.pm{position:absolute;background:#1E2128;border:2px solid var(--line);border-radius:16px;overflow:hidden}
+.pm-bar{height:46px;background:var(--panel2);display:flex;align-items:center;gap:9px;padding:0 18px;font-size:19px;color:var(--dim)}
+.pm-bar i{width:12px;height:12px;border-radius:50%;background:var(--line);display:block}
+.pm-bar span{margin-left:12px;font-family:var(--mono)}
+.slot{position:absolute;left:24px;right:24px;border-radius:12px;background:var(--panel);border:2px solid var(--line);padding:14px 20px;transition:border-color .5s,background .5s}
+.slot b{display:block;font-size:26px}
+.slot small{display:block;font-size:20px;color:var(--sub);margin-top:4px}
+.slot .dl{position:absolute;left:0;right:0;bottom:0;height:10px;background:var(--cy);opacity:0;transition:opacity .4s}
+.vpbox{position:absolute;left:8px;right:8px;border:3px dashed var(--ye);border-radius:12px;pointer-events:none}
+.vpbox span{position:absolute;right:10px;top:-2px;transform:translateY(-100%);font-size:19px;font-weight:700;color:var(--ye);background:#1E2128;padding:0 8px}
+
+/* net rows */
+.nrow{position:absolute;left:0;right:0;height:58px;display:flex;align-items:center;gap:18px}
+.nrow .nm{width:310px;font-family:var(--mono);font-size:22px;white-space:nowrap}
+.nrow .nm small{display:block;font-size:17px;color:var(--dim)}
+.nrow .tr{position:relative;flex:none;width:360px;height:26px;background:var(--bg2);border-radius:6px;overflow:hidden}
+.nrow .fi{position:absolute;top:0;bottom:0;left:0;width:0;border-radius:6px;transition:width 1.4s ease,left 1s ease}
+.nrow .sz{font-size:22px;font-weight:700;white-space:nowrap}
+
+/* ================= S1 ================= */
+#s1 .center{position:absolute;left:0;right:0;top:250px;text-align:center}
+#s1 .eyebrow{font-size:30px;color:var(--sub)}
+#s1 h1{font-size:96px;font-weight:900;letter-spacing:-2px;margin-top:26px;line-height:1.12}
+#s1 h1 em{font-style:normal;color:var(--cy)}
+#s1 .subt{font-size:34px;color:var(--sub);margin-top:30px}
+#s1 .strip{position:absolute;left:460px;right:460px;top:760px;height:64px;display:flex;gap:14px}
+#s1 .strip div{flex:1;border-radius:10px;border:2px solid var(--line);background:var(--panel);display:flex;align-items:center;justify-content:center;font-size:22px;color:var(--sub)}
+#s1 .pipe{position:absolute;left:460px;right:460px;top:850px;height:16px;border-radius:8px;background:var(--cy);opacity:.85}
+
+/* ================= S2 ================= */
+#s2.st1 .slot.v .dl{opacity:1}
+#s2.st1 .slot.v{border-color:var(--cy)}
+#s2.st1 .r1 .fi{width:88%}#s2.st1 .r2 .fi{width:46%}#s2.st1 .r3 .fi{width:88%}#s2.st1 .r4 .fi{width:30%}
+#s2 .rp .fi{background:var(--pu)}
+#s2 .rp .wait{position:absolute;top:0;bottom:0;left:0;width:0;transition:width 1.2s ease}
+#s2.st2 .rp .wait{width:62%}
+#s2.st2 .rp .fi{left:62%;width:20%}
+#s2 .chip{position:absolute;right:14px;top:12px;font-size:19px;font-weight:700;color:#1B1E24;background:var(--ye);border-radius:8px;padding:2px 10px}
+
+/* ================= S3 ================= */
+#s3 .prow{position:absolute;left:0;right:0;height:140px}
+#s3 .pc{position:absolute;left:0;top:6px;width:470px;font-family:var(--mono);font-size:27px;background:var(--bg2);border:2px solid var(--line);border-radius:12px;padding:12px 18px;white-space:nowrap}
+#s3 .ptr{position:absolute;left:510px;top:8px;width:880px;height:56px;border-radius:10px;border:2px solid var(--gy);background:var(--bg2);overflow:hidden}
+#s3 .ptr .fi{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--cy);transition:width 1.4s ease}
+#s3 .ptr .waste{position:absolute;left:10.2%;right:0;top:0;bottom:0;opacity:0;transition:opacity .6s}
+#s3 .ptr .lbl{position:absolute;right:16px;top:50%;transform:translateY(-50%);font-family:var(--mono);font-size:22px;color:var(--dim)}
+#s3 .pv{position:absolute;left:1420px;top:8px;width:340px;height:56px;display:flex;align-items:center;font-size:34px;font-weight:900;white-space:nowrap}
+#s3 .px{position:absolute;left:510px;top:78px;width:1250px;font-size:23px;color:var(--sub);white-space:nowrap}
+#s3.st2 .r2 .fi{width:10.2%}
+#s3.st3 .r3 .fi{width:100%}
+#s3.st3 .r3 .waste.hatch{opacity:1}
+#s3.st4 .r3 .fi{width:10.2%}
+#s3.st4 .r3 .waste.hatch{opacity:0}
+#s3.st4 .r3 .waste.hatchg{opacity:1}
+#s3 .waste.hatch{background:repeating-linear-gradient(135deg,rgba(240,113,107,.9) 0 10px,rgba(240,113,107,.5) 10px 20px)}
+#s3 .ptr .lbl{z-index:2}
+#s3 .hint{position:absolute;left:0;right:0;top:470px;height:120px;border-radius:16px;border:2px solid var(--ye);background:rgba(245,213,71,.07);padding:16px 28px;display:flex;align-items:center;gap:30px}
+#s3 .hint b{font-size:32px;color:var(--ye);white-space:nowrap}
+#s3 .hint div{font-size:24px;line-height:1.5;color:var(--ink)}
+#s3 .cards{position:absolute;left:0;right:0;top:630px;height:240px;display:flex;gap:28px}
+#s3 .card{flex:1;padding:22px 26px}
+#s3 .card h4{font-size:24px;color:var(--sub);font-weight:500}
+#s3 .card .mono{font-size:30px;margin:10px 0 12px;color:var(--cy)}
+#s3 .card p{font-size:23px;line-height:1.5}
+
+/* ================= S4 ================= */
+#s4 .scr{position:absolute;left:0;top:30px;width:640px;height:360px;background:#000;border:2px solid var(--line);border-radius:14px;overflow:hidden}
+#s4 .scr .blk{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:26px;color:#555}
+#s4 .frame{position:absolute;inset:0;background:linear-gradient(180deg,#30506a 0%,#6c8ea3 48%,#3f6b4f 49%,#2c4a37 100%);opacity:0;transition:opacity .8s}
+#s4 .frame::before{content:"";position:absolute;left:380px;top:70px;width:90px;height:90px;border-radius:50%;background:#f3d27a}
+#s4 .frame::after{content:"";position:absolute;left:-40px;bottom:0;width:420px;height:150px;background:#244031;border-radius:50% 50% 0 0}
+#s4.st2 .frame{opacity:1}
+#s4 .play{position:absolute;left:16px;bottom:14px;font-size:20px;font-weight:700;color:#fff;background:rgba(0,0,0,.55);border-radius:8px;padding:3px 12px;z-index:2}
+#s4 .buf{position:absolute;left:0;top:418px;width:640px}
+#s4 .buf .t{font-size:22px;color:var(--sub);margin-bottom:8px}
+#s4 .buf .tr{height:30px;background:var(--bg2);border:2px solid var(--line);border-radius:8px;overflow:hidden;position:relative}
+#s4 .buf .fi{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--cy);transition:width 1.2s ease}
+#s4.st1 .buf .fi{width:18%}#s4.st2 .buf .fi{width:38%}#s4.st3 .buf .fi{width:78%}
+#s4 .state{position:absolute;left:0;top:520px;width:640px;height:330px}
+#s4 .state .lab{font-size:26px;color:var(--sub);font-family:var(--mono)}
+#s4 .state .num{position:absolute;left:0;top:34px;font-size:150px;font-weight:900;color:var(--ye);font-family:var(--mono);line-height:1}
+#s4 .state .nm{position:absolute;left:150px;top:62px;font-size:30px;font-family:var(--mono);line-height:1.5}
+#s4 table{position:absolute;left:720px;top:30px;width:1040px;border-collapse:collapse;font-size:23px}
+#s4 th{text-align:left;font-weight:500;color:var(--sub);padding:14px 16px;border-bottom:2px solid var(--line);font-size:22px}
+#s4 td{padding:0 16px;height:78px;border-bottom:1px solid var(--line);transition:background .5s,color .5s;color:var(--dim)}
+#s4 td.mono{font-size:22px}
+#s4 tr.now td{background:rgba(245,213,71,.12);color:var(--ink)}
+#s4 tr.now td:first-child{box-shadow:inset 5px 0 0 var(--ye)}
+#s4 tr.past td{color:var(--ink)}
+#s4 tr.redz td{background:rgba(240,113,107,.13)}
+#s4 .pc{text-align:center;font-weight:900;font-size:28px}
+#s4 .waitlab{position:absolute;left:720px;top:560px;width:1040px;font-size:26px;line-height:1.5;color:var(--ink);border-left:6px solid var(--re);padding:6px 0 6px 22px}
+#s4 .call{position:absolute;left:720px;top:700px;width:1040px;height:170px;border-radius:16px;border:2px solid var(--ye);background:rgba(245,213,71,.07);padding:20px 28px}
+#s4 .call p{font-size:26px;line-height:1.5}
+#s4 .call .q{font-size:32px;font-weight:900;color:var(--ye);margin-top:6px}
+
+/* ================= S5 ================= */
+#s5 .lane{position:absolute;left:0;right:0;height:100px}
+#s5 .ln-l{position:absolute;left:0;top:14px;width:380px;font-size:27px;font-weight:700;line-height:1.25}
+#s5 .ln-l small{display:block;font-size:20px;color:var(--sub);font-weight:400;margin-top:4px}
+#s5 .ln-t{position:absolute;left:400px;top:18px;width:1300px;height:62px}
+#s5 .bar{position:absolute;left:0;top:0;height:62px;width:0;border-radius:10px;transition:width 1.4s ease;display:flex;align-items:center;padding-left:18px;font-size:22px;font-weight:700;color:#1B1E24;white-space:nowrap;overflow:hidden}
+#s5 .val{position:absolute;top:18px;font-size:36px;font-weight:900;white-space:nowrap;line-height:62px}
+#s5.st1 .la .bar{width:1259px}
+#s5.st2 .lb .bar{width:999px}
+#s5.st3 .lc .bar{width:975px}
+#s5 .axis{position:absolute;left:400px;top:372px;width:1300px;height:40px;border-top:2px solid var(--line)}
+#s5 .axis span{position:absolute;top:8px;transform:translateX(-50%);font-family:var(--mono);font-size:20px;color:var(--dim)}
+#s5 .src{position:absolute;left:400px;top:420px;font-size:21px;color:var(--dim)}
+#s5 .good{position:absolute;left:0;top:480px;width:880px}
+#s5 .bad{position:absolute;left:930px;top:480px;width:830px}
+#s5 .bx-h{font-size:26px;font-weight:700;margin-bottom:12px}
+#s5 .strike{text-decoration:line-through;text-decoration-color:var(--re);text-decoration-thickness:4px}
+#s5 .bad p{font-size:24px;line-height:1.55;margin-top:16px}
+
+/* ================= S6 ================= */
+#s6 .pnl{position:absolute;top:0;width:850px;height:880px;padding:24px 28px}
+#s6 .pnl h3{font-size:30px}
+#s6 .pnl h3 small{font-size:22px;color:var(--sub);font-weight:400;margin-left:10px}
+#s6 .mm{position:absolute;top:90px;width:375px;height:520px;background:#1E2128;border:2px solid var(--line);border-radius:14px;padding:16px}
+#s6 .mm .cap{font-size:22px;font-weight:700;margin-bottom:12px}
+#s6 .media{position:relative;width:339px;border-radius:8px;overflow:hidden;transition:height 1s ease}
+#s6 .media div{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:21px;font-weight:700;color:#1B1E24;transition:opacity .8s}
+#s6 .bad .media{height:254px}
+#s6.st1 .bad .media{height:191px}
+#s6 .bad .m-v{opacity:0}
+#s6.st1 .bad .m-v{opacity:1}
+#s6 .good .media{height:191px;outline:3px dashed var(--gr);outline-offset:3px}
+#s6 .good .m-v{opacity:0;transition:opacity .8s .7s}
+#s6.st2 .good .m-v{opacity:1}
+#s6 .txt{margin-top:16px}
+#s6 .txt i{display:block;height:16px;border-radius:8px;background:var(--panel2);margin-bottom:14px}
+#s6 .res{position:absolute;left:16px;right:16px;bottom:16px;font-size:22px;font-weight:700;line-height:1.35}
+#s6 .fixcode{position:absolute;left:28px;right:28px;top:640px}
+#s6 .fixcode .code{font-size:23px;padding:14px 20px}
+#s6 .fixcode p{font-size:22px;color:var(--sub);margin-top:12px;line-height:1.5}
+#s6 .wf{position:absolute;left:28px;right:28px;top:100px}
+#s6 .wrow{position:relative;height:110px}
+#s6 .wrow .nm{font-size:23px;font-weight:700;margin-bottom:10px}
+#s6 .wrow .tr{position:relative;height:36px;background:var(--bg2);border-radius:8px}
+#s6 .wrow .b{position:absolute;top:0;height:36px;border-radius:8px;transition:left 1s ease,width 1s ease,background .6s}
+#s6 .r-lcp .wt{position:absolute;top:0;left:0;height:36px;border-radius:8px;width:0;transition:width 1s ease}
+#s6.st3 .r-lcp .wt{width:56%}
+#s6 .r-lcp .b{left:0;width:30%;background:var(--pu)}
+#s6.st3 .r-lcp .b{left:56%}
+#s6.st4 .r-lcp .wt{width:0}
+#s6.st4 .r-lcp .b{left:0}
+#s6 .r-pst .b{left:0;width:54%;background:var(--or)}
+#s6.st4 .r-pst .b{left:34%;width:40%;background:var(--gy)}
+#s6 .rule{position:absolute;left:28px;right:28px;top:560px;border-radius:14px;padding:20px 24px;font-size:25px;line-height:1.5}
+
+/* ================= S7 ================= */
+#s7 .pm{left:0;top:0;width:560px;height:880px}
+#s7 .slot{height:170px}
+#s7 .slot .dl{height:12px}
+#s7.st1 .lp .dl{opacity:1}
+#s7.st1 .lp{border-color:var(--cy)}
+#s7.st3 .lp{border-color:var(--re);background:rgba(240,113,107,.12)}
+#s7.st3 .lp .dl{background:var(--re)}
+#s7 .cards{position:absolute;left:620px;right:0;top:0}
+#s7 .cd{position:absolute;left:0;right:0;height:180px;padding:20px 28px}
+#s7 .cd h4{font-size:28px;margin-bottom:8px}
+#s7 .cd p{font-size:24px;line-height:1.5;color:var(--ink)}
+#s7 .big{font-size:42px;font-weight:900;color:var(--ye)}
+#s7 .sol{position:absolute;left:620px;right:0;top:640px;height:240px;border-radius:16px;border:2px solid var(--gr);background:rgba(125,216,125,.07);padding:22px 28px}
+#s7 .sol h4{font-size:28px;color:var(--gr);margin-bottom:12px}
+#s7 .sol ul{list-style:none;display:flex;gap:18px}
+#s7 .sol li{flex:1;background:var(--panel);border-radius:12px;padding:14px 18px;font-size:23px;line-height:1.45}
+
+/* ================= S8 ================= */
+#s8 .code{position:absolute;left:0;top:0;width:860px;height:880px;font-size:22px;line-height:1.62;padding:22px 26px}
+#s8 .code .sec{display:block;color:#7C8595;font-size:19px;margin:2px 0}
+#s8 .page{position:absolute;left:900px;top:0;width:480px;height:520px;background:#1E2128;border:3px dashed var(--ye);border-radius:14px;overflow:hidden}
+#s8 .vplab{position:absolute;left:910px;top:-34px;font-size:20px;font-weight:700;color:var(--ye)}
+#s8 .scroller{position:absolute;left:0;right:0;top:0;transition:transform 1.4s cubic-bezier(.5,0,.2,1)}
+#s8.st2 .scroller{transform:translateY(-470px)}
+#s8 .blk{margin:18px 22px;border-radius:8px;background:var(--panel2)}
+#s8 .vid{position:absolute;left:22px;top:760px;width:432px;height:180px;border-radius:10px;background:var(--or);color:#1B1E24;font-weight:700;font-size:22px;display:flex;align-items:center;justify-content:center;flex-direction:column;overflow:hidden}
+#s8 .vid .vv{position:absolute;inset:0;background:var(--cy);opacity:0;transition:opacity .6s .5s;display:flex;align-items:center;justify-content:center}
+#s8.st4 .vid .vv{opacity:1}
+#s8 .vid small{font-size:18px;font-weight:500}
+#s8 .isect{position:absolute;left:930px;top:236px;font-family:var(--mono);font-size:22px;font-weight:600;color:#1B1E24;background:var(--ye);border-radius:8px;padding:4px 12px;z-index:3}
+#s8 .eye{position:absolute;left:1316px;top:16px;width:54px;height:36px;z-index:3;transition:opacity .5s}
+#s8 .eye .slash{opacity:0;transition:opacity .5s}
+#s8.st5 .eye .slash{opacity:1}
+#s8.st5 .eye .ball{fill:var(--gy)}
+#s8.st5 .eye .lid{stroke:var(--gy)}
+#s8 .net{position:absolute;left:1420px;top:0;width:340px;height:520px;padding:18px}
+#s8 .net h4{font-size:22px;color:var(--sub);font-weight:500;margin-bottom:12px;font-family:var(--mono)}
+#s8 .nr{font-family:var(--mono);font-size:20px;padding:10px 12px;border-radius:8px;margin-bottom:10px;background:var(--bg2);line-height:1.35}
+#s8 .dom{position:absolute;left:900px;top:546px;width:860px;height:100px;font-size:22px;line-height:1.5;padding:12px 20px}
+#s8 .swap{display:inline-flex;vertical-align:top}
+#s8 .swap span{display:inline-block;overflow:hidden;white-space:nowrap;transition:max-width .7s ease,opacity .5s}
+#s8 .swap .a{max-width:8ch;color:var(--gy)}
+#s8 .swap .b{max-width:0;opacity:0;color:var(--ye)}
+#s8.st3 .swap .a{max-width:0;opacity:0}
+#s8.st3 .swap .b{max-width:3ch;opacity:1}
+#s8 .h6.hl{box-shadow:none}
+#s8 .nslot{position:relative;height:84px}
+#s8 .nslot .nr{position:absolute;left:0;right:0;top:0}
+#s8 .capt{position:absolute;left:900px;top:668px;width:860px;height:96px;display:flex;align-items:center}
+#s8 .capt div{position:absolute;left:0;right:0;font-size:26px;font-weight:700;line-height:1.4;border-left:6px solid var(--ye);padding:6px 0 6px 20px}
+#s8 .bdg{position:absolute;top:776px;width:420px;height:104px;padding:12px 18px;font-size:21px;line-height:1.45}
+#s8 .bdg b{font-family:var(--mono);color:var(--ye)}
+
+/* ================= S9 ================= */
+#s9 .pnl{position:absolute;top:0;width:850px;height:880px;padding:24px 28px}
+#s9 .pnl h3{font-size:30px;margin-bottom:16px}
+#s9 .pnl h3 small{font-size:22px;color:var(--sub);font-weight:400;margin-left:10px}
+#s9 .code{font-size:21px;padding:14px 20px}
+#s9 .sw{display:inline-flex;vertical-align:top}
+#s9 .sw span{display:inline-block;overflow:hidden;white-space:nowrap;transition:max-width .7s ease,opacity .5s}
+#s9 .sw .a{max-width:4ch}
+#s9 .sw .b{max-width:0;opacity:0;color:var(--ye)}
+#s9.st2 .sw .a{max-width:0;opacity:0}
+#s9.st2 .sw .b{max-width:8ch;opacity:1}
+#s9 .card{position:absolute;left:28px;top:262px;width:560px;height:315px;border-radius:12px;overflow:hidden;background:var(--or)}
+#s9 .card .pl{position:absolute;left:50%;top:50%;width:90px;height:90px;margin:-45px 0 0 -45px;border-radius:50%;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center}
+#s9 .card .pl::after{content:"";border-left:30px solid #fff;border-top:18px solid transparent;border-bottom:18px solid transparent;margin-left:8px}
+#s9 .card .plab{position:absolute;left:16px;top:12px;font-size:21px;font-weight:700;color:#1B1E24}
+#s9 .card .playing{position:absolute;inset:0;background:var(--cy);opacity:0;transition:opacity .6s;display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:900;color:#1B1E24}
+#s9.st3 .card .playing{opacity:1}
+#s9 .cur{position:absolute;left:760px;top:640px;width:40px;height:52px;transition:left 1s ease,top 1s ease,opacity .4s;opacity:0;z-index:3}
+#s9.st2 .cur{left:330px;top:440px;opacity:1}
+#s9.st3 .cur{left:322px;top:432px}
+#s9 .meter{position:absolute;left:28px;right:28px;top:610px}
+#s9 .meter .t{font-size:22px;color:var(--sub);margin-bottom:8px}
+#s9 .meter .tr{position:relative;height:36px;background:var(--bg2);border:2px solid var(--line);border-radius:8px;overflow:hidden}
+#s9 .meter .fi{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--cy);transition:width 1.2s ease}
+#s9.st2 .meter .fi{width:10%}
+#s9.st3 .meter .fi{width:100%}
+#s9 .mlab{position:absolute;left:28px;right:28px;top:700px;height:150px}
+#s9 .mlab div{position:absolute;left:0;right:0;font-size:25px;font-weight:700;line-height:1.45}
+#s9 .emb{position:absolute;left:28px;top:96px;width:560px;height:315px;border-radius:12px;overflow:hidden;background:#15171B;border:2px solid var(--line)}
+#s9 .emb .ifr{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:24px;color:var(--dim)}
+#s9 .emb .fac{position:absolute;inset:0;background:var(--or);opacity:0;transition:opacity .6s}
+#s9.st5 .emb .fac{opacity:1}
+#s9 .dots{position:absolute;left:28px;top:440px;width:560px;display:grid;grid-template-columns:repeat(16,1fr);gap:10px}
+#s9 .dots i{display:block;height:22px;border-radius:6px;background:var(--re);opacity:0;transform:translateY(-40px);transition:opacity .4s,transform .5s,background .6s}
+#s9.st4 .dots i{opacity:1;transform:none}
+#s9.st5 .dots i{background:var(--gy);opacity:.25}
+#s9 .ecount{position:absolute;left:610px;top:110px;width:212px}
+#s9 .ecount div{position:absolute;left:0;top:0;width:200px;font-weight:900;line-height:1.2}
+#s9 .elab{position:absolute;left:28px;right:28px;top:560px;height:300px}
+#s9 .elab div{position:absolute;left:0;right:0;font-size:24px;line-height:1.55}
+
+/* ================= S10 ================= */
+#s10 .pm{left:0;top:0;width:600px;height:880px}
+#s10 .slot{transition:border-color .5s}
+#s10 .rx{position:absolute;left:690px;right:0;height:150px;padding:18px 26px;display:flex;flex-direction:column;justify-content:center}
+#s10 .rx h4{font-size:24px;color:var(--sub);font-weight:500;margin-bottom:6px}
+#s10 .rx p{font-size:25px;line-height:1.5}
+#s10 .rx .mono{font-size:22px;color:var(--cy)}
+#s10 .link{position:absolute;left:576px;width:114px;height:3px;background:var(--gr);transform-origin:left center}
+#s10.st1 .s-h,#s10.st2 .s-l,#s10.st3 .s-b,#s10.st4 .s-y{border-color:var(--gr)}
+#s10 .msg{position:absolute;left:690px;right:0;top:20px;height:90px;border-radius:14px;background:rgba(245,213,71,.1);border:2px solid var(--ye);display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:900;color:var(--ye)}
+
+/* ================= S11 ================= */
+#s11 .qa{position:absolute;left:0;right:0;height:420px;padding:26px 34px}
+#s11 .qa .qn{font-size:24px;font-weight:700;color:var(--cy);margin-bottom:8px}
+#s11 .qa h3{font-size:34px;line-height:1.4;font-weight:700}
+#s11 .ans{position:absolute;left:34px;right:34px;bottom:26px;height:210px;border-radius:14px;overflow:hidden}
+#s11 .ans .cover{position:absolute;inset:0;background:var(--panel2);display:flex;align-items:center;justify-content:center;font-size:26px;color:var(--dim);transition:opacity .6s;z-index:2;border:2px dashed var(--line);border-radius:14px}
+#s11 .ans .body{position:absolute;inset:0;padding:18px 24px;font-size:24px;line-height:1.55;background:rgba(125,216,125,.07);border:2px solid var(--gr);border-radius:14px}
+#s11.st1 .a1 .cover,#s11.st2 .a2 .cover{opacity:0}
+</style>
+</head>
+<body>
+<div id="stage">
+
+<!-- =============== S1 표지 =============== -->
+<section class="slide" id="s1" data-steps="0" data-part="13장" data-title="동영상 최적화" data-pages="p. 560–568">
+  <div class="center">
+    <div class="eyebrow" data-s="0">『프론트엔드 성능 최적화』 13장 · 13.3 video 태그 속성 최적화 + 13.4 동영상 로딩 전략</div>
+    <h1 data-s="0">동영상, <em>언제</em> · <em>얼마나</em> 받을까</h1>
+    <div class="subt" data-s="0">같은 파일이라도 속성 하나, 위치 하나로 전송량과 LCP가 달라진다</div>
+  </div>
+  <div class="strip" data-s="0"><div>히어로</div><div>자동 재생 루프</div><div>하단 동영상</div><div>유튜브 임베드</div></div>
+  <div class="pipe flow" data-s="0"></div>
+</section>
+
+<!-- =============== S2 문제 페이지 =============== -->
+<section class="slide" id="s2" data-steps="3" data-part="도입" data-title="한 페이지, 동영상 네 개" data-pages="p. 560 · 563 · 564" data-concept="1">
+  <div class="bd">
+    <div class="pm" style="left:0;top:0;width:700px;height:880px" data-s="0">
+      <div class="pm-bar"><i></i><i></i><i></i><span>제품 소개 페이지</span></div>
+      <div class="vpbox" style="top:58px;height:520px"><span>뷰포트 (첫 화면)</span></div>
+      <div class="slot v" style="top:80px;height:300px"><b>① 히어로 동영상</b><small>페이지에서 가장 큰 요소 → LCP</small><div class="dl flow"></div>
+        <div class="chip" data-s="3">PART 2 · 포스터</div></div>
+      <div class="slot v" style="top:398px;height:160px"><b>② 자동 재생 루프</b><small>GIF 대체용 · autoplay</small><div class="dl flow"></div>
+        <div class="chip" data-s="3">PART 3 · 옵저버</div></div>
+      <div class="slot v" style="top:606px;height:120px"><b>③ 하단 일반 동영상</b><small>스크롤해야 보임</small><div class="dl flow"></div>
+        <div class="chip" data-s="3">PART 1 · 3</div></div>
+      <div class="slot v" style="top:742px;height:120px"><b>④ 유튜브 임베드</b><small>외부 iframe</small><div class="dl flow"></div>
+        <div class="chip" data-s="3">PART 3 · 파사드</div></div>
+    </div>
+
+    <div class="ab" style="left:780px;top:0;right:0;height:880px">
+      <div style="font-size:28px;font-weight:700;margin-bottom:6px" data-s="0">네트워크 · 페이지를 연 직후</div>
+      <div class="note" data-s="0">막대 길이는 개념도, 라벨의 수치는 책 기준</div>
+      <div class="nrow r1" style="top:96px" data-s="0"><div class="nm">hero.mp4<small>preload="auto"</small></div><div class="tr"><div class="fi flow" style="background:var(--cy)"></div></div><div class="sz cy" data-s="1">수 MB ~ 수십 MB</div></div>
+      <div class="nrow r2" style="top:170px" data-s="0"><div class="nm">loop.mp4<small>autoplay</small></div><div class="tr"><div class="fi flow" style="background:var(--cy)"></div></div><div class="sz cy" data-s="1">10초 720p ≈ 3~4MB</div></div>
+      <div class="nrow r3" style="top:244px" data-s="0"><div class="nm">bottom.mp4<small>preload="auto"</small></div><div class="tr"><div class="fi flow" style="background:var(--cy)"></div></div><div class="sz cy" data-s="1">수 MB ~ 수십 MB</div></div>
+      <div class="nrow r4" style="top:318px" data-s="0"><div class="nm">youtube iframe<small>임베드 1개</small></div><div class="tr"><div class="fi flow" style="background:var(--cy)"></div></div><div class="sz cy" data-s="1">1.3MB · 요청 32개</div></div>
+
+      <div class="nrow rp" style="top:424px" data-s="2"><div class="nm pu">style.css</div><div class="tr"><div class="wait hatch"></div><div class="fi"></div></div><div class="sz re">기다리는 중</div></div>
+      <div class="nrow rp" style="top:498px" data-s="2"><div class="nm pu">app.js</div><div class="tr"><div class="wait hatch"></div><div class="fi"></div></div><div class="sz re">기다리는 중</div></div>
+      <div class="nrow rp" style="top:572px" data-s="2"><div class="nm pu">product.webp</div><div class="tr"><div class="wait hatch"></div><div class="fi"></div></div><div class="sz re">기다리는 중</div></div>
+      <div class="ab" style="left:0;right:0;top:648px;font-size:25px;line-height:1.5" data-s="2"><span class="re">대역폭을 동영상이 먼저 차지</span> → CSS·JS·이미지가 밀리고 페이지 전체가 느려진다<br><span class="sub">라이트하우스도 자동 재생 동영상에 경고를 띄운다 (p. 563)</span></div>
+
+      <div class="ab" style="left:0;right:0;top:770px;height:110px;border-radius:16px;border:2px solid var(--ye);background:rgba(245,213,71,.08);display:flex;align-items:center;padding:0 28px;font-size:30px;font-weight:900;color:var(--ye)" data-s="3">동영상의 역할과 위치에 따라 로딩 전략을 다르게 (p. 564)</div>
+    </div>
+  </div>
+</section>
+
+<!-- =============== S3 preload =============== -->
+<section class="slide" id="s3" data-steps="5" data-part="PART 1 · 미리 얼마나 받나" data-title="preload: none · metadata · auto" data-pages="p. 560–561">
+  <div class="bd">
+    <div class="prow r1" style="top:0" data-s="0">
+      <div class="pc">&lt;video <span class="ye">preload="none"</span>&gt;</div>
+      <div class="ptr"><div class="fi"></div><div class="lbl">9MB 동영상</div></div>
+      <div class="pv gr" data-s="1">0 bytes</div>
+      <div class="px" data-s="1">동영상 데이터는 전혀 받지 않는다 · <span class="or">포스터 이미지는 따로 받는다</span> · 재생을 누르면 그때부터 받아 3G/4G에선 수 초 지연</div>
+    </div>
+    <div class="prow r2" style="top:150px" data-s="0">
+      <div class="pc">&lt;video <span class="ye">preload="metadata"</span>&gt;</div>
+      <div class="ptr"><div class="fi"></div><div class="lbl">9MB 동영상</div></div>
+      <div class="pv cy" data-s="2">≈ 919KB (약 10%)</div>
+      <div class="px" data-s="2">재생 시간 · 해상도 · 트랙 정보 + 미리보기용 첫 프레임 몇 장</div>
+    </div>
+    <div class="prow r3" style="top:300px" data-s="0">
+      <div class="pc">&lt;video <span class="ye">preload="auto"</span>&gt;</div>
+      <div class="ptr"><div class="fi"></div><div class="waste hatch"></div><div class="waste hatchg"></div><div class="lbl">9MB 동영상</div></div>
+      <div class="pv re" data-s="3" data-e="4">9MB 전체</div>
+      <div class="pv ye" data-s="4">모바일: metadata로</div>
+      <div class="px" data-s="3" data-e="4"><span class="re">재생하지 않으면 전부 낭비</span> · 페이지 로딩 중 CSS·JS·이미지를 늦춘다</div>
+      <div class="px" data-s="4">크롬 · 모바일 네트워크(2G/3G/4G)에서는 auto라고 써도 <span class="ye">metadata가 강제</span>된다</div>
+    </div>
+
+    <div class="hint" data-s="4">
+      <b>preload = 힌트</b>
+      <div>명령이 아니라 브라우저에 주는 제안이다 · 크롬 64+는 preload를 안 쓰면 기본값이 <span class="mono cy">metadata</span><br>autoplay가 있으면 preload보다 자동 재생용 다운로드가 우선될 수 있다</div>
+    </div>
+
+    <div class="cards" data-s="5">
+      <div class="card panel"><h4>기본 · 대부분의 동영상</h4><div class="mono">preload="metadata"</div><p>브라우저 기본값이어도 명시해서 의도를 드러낸다</p></div>
+      <div class="card panel"><h4>페이지 하단 · 볼 가능성 낮음</h4><div class="mono">preload="none"</div><p>대부분이 보지 않을 영상, 여러 개가 나열된 페이지</p></div>
+      <div class="card panel"><h4>핵심 콘텐츠 · 재생이 확실</h4><div class="mono">preload="auto"</div><p>라이트하우스 경고 가능 → 실제 행동 데이터를 보고 결정</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- =============== S4 readyState =============== -->
+<section class="slide" id="s4" data-steps="4" data-part="PART 2 · 히어로 = LCP" data-title="첫 프레임까지 검은 화면인 이유" data-pages="p. 564">
+  <div class="bd">
+    <div class="scr" data-s="0">
+      <div class="blk">검은 화면</div>
+      <div class="frame"></div>
+      <div class="play" data-s="2" data-e="3">첫 프레임</div>
+      <div class="play" data-s="3">▶ 재생 가능</div>
+    </div>
+    <div class="buf" data-s="0">
+      <div class="t">받은 동영상 데이터 <span class="cbadge">개념도</span></div>
+      <div class="tr"><div class="fi flow"></div></div>
+    </div>
+    <div class="state" data-s="0">
+      <div class="lab">video.readyState</div>
+      <div class="num" data-s="0" data-e="1">0</div>
+      <div class="num" data-s="1" data-e="2">1</div>
+      <div class="num" data-s="2" data-e="3">2</div>
+      <div class="num" data-s="3">4</div>
+      <div class="nm" data-s="0" data-e="1">HAVE_NOTHING<br><span class="sub">loadstart</span></div>
+      <div class="nm" data-s="1" data-e="2">HAVE_METADATA<br><span class="sub">loadedmetadata</span></div>
+      <div class="nm" data-s="2" data-e="3">HAVE_CURRENT_DATA<br><span class="ye">loadeddata</span></div>
+      <div class="nm" data-s="3">HAVE_ENOUGH_DATA<br><span class="sub">canplaythrough</span></div>
+    </div>
+
+    <table data-s="0">
+      <thead><tr><th>readyState</th><th>값</th><th>이벤트</th><th>화면 상태</th><th class="pc" style="font-size:22px;font-weight:500">재생 가능</th></tr></thead>
+      <tbody>
+        <tr data-r="0"><td class="mono">HAVE_NOTHING</td><td class="mono">0</td><td class="mono">loadstart</td><td>검은 화면 (포스터 있으면 포스터)</td><td class="pc"><span data-s="3" class="re">✕</span></td></tr>
+        <tr data-r="1"><td class="mono">HAVE_METADATA</td><td class="mono">1</td><td class="mono">loadedmetadata</td><td>검은 화면 (포스터 있으면 포스터)</td><td class="pc"><span data-s="3" class="re">✕</span></td></tr>
+        <tr data-r="2"><td class="mono">HAVE_CURRENT_DATA</td><td class="mono">2</td><td class="mono">loadeddata</td><td>첫 프레임 표시 (포스터 → 동영상)</td><td class="pc"><span data-s="3" class="re">✕</span></td></tr>
+        <tr data-r="3"><td class="mono">HAVE_FUTURE_DATA</td><td class="mono">3</td><td class="mono">canplay</td><td>첫 프레임 또는 재생 중</td><td class="pc"><span data-s="3" class="gr">✓</span></td></tr>
+        <tr data-r="4"><td class="mono">HAVE_ENOUGH_DATA</td><td class="mono">4</td><td class="mono">canplaythrough</td><td>재생 중</td><td class="pc"><span data-s="3" class="gr">✓</span></td></tr>
+      </tbody>
+    </table>
+
+    <div class="waitlab" data-s="2">포스터가 없으면 readyState가 <b class="ye">2</b>가 될 때까지 검은 화면<br><span class="re">빨간 구간 = 동영상 데이터를 기다리는 시간 = LCP가 늦어지는 시간</span></div>
+    <div class="call" data-s="4">
+      <p>동영상의 LCP = <b class="cy">첫 프레임이 렌더링된 시점</b> 또는 <b class="or">포스터가 표시된 시점</b> 중 빠른 것</p>
+      <div class="q">그럼 작은 포스터를 먼저 띄우면?</div>
+    </div>
+  </div>
+</section>
+
+<!-- =============== S5 포스터 지름길 =============== -->
+<section class="slide" id="s5" data-steps="4" data-part="PART 2 · 히어로 = LCP" data-title="포스터라는 지름길" data-pages="p. 561–562 · 565–566">
+  <div class="bd">
+    <div class="lane la" style="top:20px" data-s="0">
+      <div class="ln-l">포스터 없음<small>첫 프레임까지 동영상을 받아야 함</small></div>
+      <div class="ln-t"><div class="bar flow" style="background:var(--cy)">동영상 데이터 → readyState 2 → 첫 프레임</div></div>
+      <div class="val re" style="left:1676px" data-s="1">1.55초</div>
+    </div>
+    <div class="lane lb" style="top:140px" data-s="0">
+      <div class="ln-l">poster 추가<small>작은 이미지 하나만 받으면 표시</small></div>
+      <div class="ln-t"><div class="bar" style="background:var(--or)">포스터 이미지 표시</div></div>
+      <div class="val gr" style="left:1416px" data-s="2">1.23초</div>
+    </div>
+    <div class="lane lc" style="top:260px" data-s="0">
+      <div class="ln-l">+ preload · fetchpriority<small>포스터를 최우선으로</small></div>
+      <div class="ln-t"><div class="bar" style="background:var(--or)">포스터 최우선 다운로드</div></div>
+      <div class="val gr" style="left:1392px" data-s="3">1.2초</div>
+    </div>
+    <div class="axis" data-s="0"><span style="left:0">0초</span><span style="left:325px">0.4</span><span style="left:650px">0.8</span><span style="left:975px">1.2</span><span style="left:1300px">1.6</span></div>
+    <div class="src" data-s="0">막대 = LCP까지 걸린 시간 · DebugBear 측정 (p. 565)</div>
+
+    <div class="good" data-s="3">
+      <div class="bx-h gr">좋은 예 · 포스터를 최우선으로</div>
+<div class="code"><span class="c">&lt;!-- head: 포스터 이미지를 최우선으로 로드 --&gt;</span>
+&lt;link rel="preload" <mark>as="image"</mark>
+      <mark>fetchpriority="high"</mark>
+      href="hero-video-poster.webp" /&gt;
+
+&lt;video <span class="or">poster="hero-video-poster.webp"</span>
+       preload="metadata" controls&gt;</div>
+      <div class="note" style="margin-top:12px">포스터는 WebP·AVIF로 (같은 화질에서 JPEG보다 30~50% 작다)</div>
+    </div>
+    <div class="bad" data-s="4">
+      <div class="bx-h re">나쁜 예 · 동영상 파일 자체를 프리로드</div>
+      <div class="code"><span class="strike">&lt;link rel="preload" as="video"
+      href="hero-video.mp4"&gt;</span></div>
+      <p><span class="re">작동하지 않는다</span> · 크롬은 동영상 파일 프리로드를 지원하지 않는다<br>→ 작은 <span class="or">포스터</span>를 빨리 띄우는 것이 유일한 실질적 해결책</p>
+    </div>
+  </div>
+</section>
+
+<!-- =============== S6 포스터의 함정 =============== -->
+<section class="slide" id="s6" data-steps="4" data-part="PART 2 · 히어로 = LCP" data-title="포스터를 잘못 쓰면" data-pages="p. 562 · 565" data-concept="1">
+  <div class="bd">
+    <div class="pnl panel" style="left:0" data-s="0">
+      <h3>함정 1 · 종횡비<small>포스터 ≠ 동영상 비율</small></h3>
+      <div class="mm bad" style="left:28px">
+        <div class="cap re">나쁜 예 · 자리 예약 없음</div>
+        <div class="media"><div class="m-p" style="background:var(--or)">포스터 4:3</div><div class="m-v" style="background:var(--cy)">동영상 16:9</div></div>
+        <div class="txt"><i style="width:92%"></i><i style="width:80%"></i><i style="width:88%"></i><i style="width:60%"></i></div>
+        <div class="res re" data-s="1">동영상이 로드되며 높이가 바뀜<br>→ 본문이 위로 튐 = CLS</div>
+      </div>
+      <div class="mm good" style="left:440px" data-s="2">
+        <div class="cap gr">좋은 예 · 16:9 자리 예약</div>
+        <div class="media"><div class="m-p" style="background:var(--or)">포스터 16:9</div><div class="m-v" style="background:var(--cy)">동영상 16:9</div></div>
+        <div class="txt"><i style="width:92%"></i><i style="width:80%"></i><i style="width:88%"></i><i style="width:60%"></i></div>
+        <div class="res gr">높이 그대로 → 이동 없음</div>
+      </div>
+      <div class="fixcode" data-s="2">
+        <div class="code">video { <mark>aspect-ratio: 16 / 9</mark>; }</div>
+        <p>또는 <span class="mono">width</span>·<span class="mono">height</span> 속성으로 자리를 예약한다<br><span class="mono">object-fit: cover</span>는 박스 안에서 맞추는 방식일 뿐 <span class="re">CLS를 막지 않는다</span></p>
+      </div>
+    </div>
+
+    <div class="pnl panel" style="left:910px" data-s="0">
+      <h3>함정 2 · 아무 데나 fetchpriority<small>대역폭 경쟁</small></h3>
+      <div class="wf" data-s="3">
+        <div class="wrow r-lcp"><div class="nm pu">히어로 LCP 이미지</div><div class="tr"><div class="wt hatch"></div><div class="b"></div></div></div>
+        <div class="wrow r-pst"><div class="nm or">하단 동영상 포스터 <span class="mono" style="font-size:20px">fetchpriority="high"</span></div><div class="tr"><div class="b"></div></div></div>
+        <div class="ab re" style="left:0;right:0;top:250px;font-size:25px;line-height:1.5" data-s="3" data-e="4">중요하지 않은 포스터가 먼저 대역폭을 차지<br>→ 진짜 LCP 이미지가 기다림 → <b>LCP가 오히려 늦어짐</b></div>
+        <div class="ab gr" style="left:0;right:0;top:250px;font-size:25px;line-height:1.5" data-s="4">하단 포스터는 기본 우선순위로 두면<br>LCP 이미지가 먼저 도착</div>
+      </div>
+      <div class="rule" style="border:2px solid var(--gr);background:rgba(125,216,125,.07)" data-s="4">
+        <b class="gr">규칙</b> · <span class="mono">preload</span>와 <span class="mono">fetchpriority="high"</span>는<br><b>LCP가 포스터일 때만</b> 쓴다. 하단·부가 동영상에는 쓰지 않는다.
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- =============== S7 autoplay 문제 =============== -->
+<section class="slide" id="s7" data-steps="4" data-part="PART 3 · 화면 밖 동영상" data-title="autoplay가 만드는 세 가지 문제" data-pages="p. 563">
+  <div class="bd">
+    <div class="pm" data-s="0">
+      <div class="pm-bar"><i></i><i></i><i></i><span>제품 소개 페이지</span></div>
+      <div class="vpbox" style="top:58px;height:400px"><span>뷰포트</span></div>
+      <div class="slot" style="top:80px;height:200px"><b>히어로</b></div>
+      <div class="slot" style="top:300px;height:140px"><b>본문</b></div>
+      <div class="ab" style="left:24px;right:24px;top:500px;font-size:20px;color:var(--dim);text-align:center">↓ 스크롤해야 보이는 영역 ↓</div>
+      <div class="slot lp" style="top:560px"><b>자동 재생 루프</b><small class="mono">autoplay muted loop</small><div class="dl flow"></div></div>
+      <div class="ab re" style="left:24px;right:24px;top:752px;font-size:23px;font-weight:700;line-height:1.4" data-s="3">보이지도 않는데<br>페이지 로딩과 동시에 받는 중</div>
+    </div>
+    <div class="cards">
+      <div class="cd panel" style="top:0" data-s="1"><h4>① 대역폭 소비</h4><p><span class="big">10초 720p ≈ 3~4MB</span> · 같은 길이 4K는 <span class="big">20MB 이상</span><br>관심이 있든 없든 받는다 → 모바일 데이터 요금제에 부담</p></div>
+      <div class="cd panel" style="top:205px" data-s="2"><h4>② 중요한 리소스와 경쟁</h4><p><span class="pu">CSS · 자바스크립트 · LCP 이미지</span>와 대역폭을 나눠 쓴다<br>→ 페이지 전체가 느려지고, 라이트하우스가 경고를 띄운다</p></div>
+      <div class="cd panel" style="top:410px;border-color:var(--re)" data-s="3"><h4 class="re">③ 뷰포트 밖에서도 즉시 다운로드</h4><p>하단 동영상은 스크롤하지 않으면 보이지도 않는다<br>그래도 autoplay가 있으면 페이지 로딩 때 바로 받는다</p></div>
+    </div>
+    <div class="sol" data-s="4">
+      <h4>그래도 써야 한다면 · 자동 재생은 최후의 수단</h4>
+      <ul>
+        <li><b>짧고 가볍게</b><br>10초 이내 · 720p 이하 · 3~4MB 이내, 4K 자동 재생 금지</li>
+        <li><b class="mono">muted</b><br>소리 있는 자동 재생은 브라우저가 차단</li>
+        <li><b>인터섹션 옵저버</b><br>HTML autoplay 대신 JS로, 화면에 보일 때만</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- =============== S8 인터섹션 옵저버 =============== -->
+<section class="slide" id="s8" data-steps="6" data-part="PART 3 · 화면 밖 동영상" data-title="인터섹션 옵저버: data-src → src" data-pages="p. 566–568">
+  <div class="bd">
+<div class="code" data-s="0"><span class="sec">HTML</span><span class="ln" data-l="tag">&lt;video class="lazy" autoplay <span data-hl6 class="h6">muted</span> loop <span class="h6">playsinline</span></span><span class="ln">       width="610" height="254" <span class="or">poster="placeholder.jpg"</span>&gt;</span><span class="ln L1">  &lt;source <span class="ye">data-src</span>="video.webm" type="video/webm" /&gt;</span><span class="ln L1">  &lt;source <span class="ye">data-src</span>="video.mp4" type="video/mp4" /&gt;</span><span class="ln">&lt;/video&gt;</span>
+<span class="sec">JavaScript (책 567쪽 코드 요약)</span><span class="ln">const observer = new IntersectionObserver((entries) =&gt; {</span><span class="ln">  entries.forEach((entry) =&gt; {</span><span class="ln L2">    if (entry.isIntersecting) {</span><span class="ln L2">      const video = entry.target</span><span class="ln L3">      for (let source of video.children) {</span><span class="ln L3">        if (source.tagName === 'SOURCE')</span><span class="ln L3">          source.src = source.dataset.src</span><span class="ln L3">      }</span><span class="ln L4">      video.load()          <span class="c">// 동영상 로드 시작</span></span><span class="ln L5">      observer.unobserve(video)  <span class="c">// 관찰 중지</span></span><span class="ln">    }</span><span class="ln">  })</span><span class="ln">})</span><span class="ln">lazyVideos.forEach((v) =&gt; observer.observe(v))</span></div>
+
+    <div class="vplab" data-s="0">뷰포트</div>
+    <div class="page" data-s="0">
+      <div class="scroller">
+        <div class="blk" style="height:150px"></div>
+        <div class="blk" style="height:22px;width:80%"></div>
+        <div class="blk" style="height:22px;width:66%"></div>
+        <div class="blk" style="height:180px"></div>
+        <div class="blk" style="height:22px;width:74%"></div>
+        <div class="blk" style="height:22px;width:58%"></div>
+        <div class="vid"><span>poster: placeholder.jpg</span><small>동영상 src 없음</small><div class="vv">video.webm 재생 중</div></div>
+        <div class="blk" style="height:22px;width:70%;margin-top:300px"></div>
+      </div>
+    </div>
+    <div class="isect" data-s="2" data-e="3">entry.isIntersecting === true</div>
+    <svg class="eye" viewBox="0 0 54 36" data-s="0"><path class="lid" d="M3 18 Q27 -6 51 18 Q27 42 3 18Z" fill="none" stroke="#F5D547" stroke-width="3"/><circle class="ball" cx="27" cy="18" r="7" fill="#F5D547"/><line class="slash" x1="6" y1="33" x2="48" y2="3" stroke="#6B7280" stroke-width="4"/></svg>
+
+    <div class="net panel" data-s="0">
+      <h4>Network</h4>
+      <div class="nr or">placeholder.jpg<br><small style="color:var(--dim)">포스터 · 페이지 로딩 때</small></div>
+      <div class="nslot"><div class="nr" style="color:var(--dim)" data-e="4">동영상 요청 0건</div>
+      <div class="nr cy" data-s="4">video.webm<br><small style="color:var(--dim)">재생 가능한 첫 소스만</small></div></div>
+    </div>
+
+    <div class="dom panel mono" data-s="3">&lt;source <span class="swap"><span class="a">data-src</span><span class="b">src</span></span>="video.webm" /&gt;<br>&lt;source <span class="swap"><span class="a">data-src</span><span class="b">src</span></span>="video.mp4" /&gt;</div>
+
+    <div class="capt">
+      <div data-s="0" data-e="1">포스터만 받았고, 동영상은 아직 <span class="ye">요청 0건</span></div>
+      <div data-s="1" data-e="2"><span class="ye">src</span>가 아니라 <span class="ye">data-src</span> → 브라우저는 동영상 주소를 모른다 → 요청 없음</div>
+      <div data-s="2" data-e="3">스크롤 → 뷰포트 진입 → 옵저버 콜백 실행</div>
+      <div data-s="3" data-e="4">data-src 값을 src로 복사 (아직 다운로드 전)</div>
+      <div data-s="4" data-e="5"><span class="mono">video.load()</span> → 이제야 <span class="cy">다운로드 시작</span></div>
+      <div data-s="5" data-e="6"><span class="mono">unobserve</span> → 관찰 중지, 불필요한 콜백 방지</div>
+      <div data-s="6">자동 재생 동영상에 꼭 필요한 두 속성</div>
+    </div>
+    <div class="bdg panel" style="left:900px" data-s="6"><b>muted</b> 없으면 브라우저가<br>소리 있는 자동 재생을 차단</div>
+    <div class="bdg panel" style="left:1340px" data-s="6"><b>playsinline</b> 없으면 iOS 사파리가<br>전체 화면을 시도, 자동 재생 무시</div>
+  </div>
+</section>
+
+<!-- =============== S9 하단 동영상 + 파사드 =============== -->
+<section class="slide" id="s9" data-steps="5" data-part="PART 3 · 화면 밖 동영상" data-title="재생 의도가 보일 때 받는다" data-pages="p. 566 · 568">
+  <div class="bd">
+    <div class="pnl panel" style="left:0" data-s="0">
+      <h3>하단 일반 동영상<small>재생 버튼을 눌러야 하는 영상</small></h3>
+<div class="code">&lt;video controls <mark>preload="<span class="sw"><span class="a">none</span><span class="b">metadata</span></span>"</mark>
+  <span class="or">poster="placeholder.jpg"</span>
+  onmouseenter="this.setAttribute('preload','metadata')"&gt;</div>
+      <div class="card"><div class="plab">poster</div><div class="pl"></div><div class="playing">▶ 즉시 재생</div></div>
+      <svg class="cur" viewBox="0 0 40 52"><path d="M2 2 L2 42 L12 32 L20 50 L27 47 L19 30 L34 30 Z" fill="#fff" stroke="#1B1E24" stroke-width="2"/></svg>
+      <div class="meter"><div class="t">받은 동영상 데이터 <span class="cbadge">개념도</span></div><div class="tr"><div class="fi flow"></div></div></div>
+      <div class="mlab">
+        <div data-s="1" data-e="2"><span class="gr">0 bytes</span> · 포스터만 보여 준다</div>
+        <div data-s="2" data-e="3"><span class="ye">마우스를 올림</span> = 재생 의도 → 메타데이터만 미리 받는다</div>
+        <div data-s="3"><span class="cy">클릭</span> → 메타데이터가 이미 있어 즉시 재생 시작</div>
+      </div>
+    </div>
+
+    <div class="pnl panel" style="left:910px" data-s="0">
+      <h3>유튜브 임베드<small>외부 iframe</small></h3>
+      <div class="emb">
+        <div class="ifr">&lt;iframe src="youtube.com/embed/…"&gt;</div>
+        <div class="fac"><div style="position:absolute;left:16px;top:12px;font-size:21px;font-weight:700;color:#1B1E24">썸네일 이미지</div><div style="position:absolute;left:50%;top:50%;width:110px;height:76px;margin:-38px 0 0 -55px;border-radius:18px;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center"><div style="border-left:30px solid #fff;border-top:18px solid transparent;border-bottom:18px solid transparent;margin-left:8px"></div></div></div>
+      </div>
+      <div class="ecount">
+        <div data-s="4" data-e="5"><span class="re" style="font-size:46px">1.3MB</span><br><span class="re" style="font-size:34px">요청 32개</span><br><span class="sub" style="font-size:21px;font-weight:500">임베드 1개 기준</span></div>
+        <div data-s="5"><span class="gr" style="font-size:44px">≈100KB</span><br><span class="gy" style="font-size:30px;text-decoration:line-through">1.3MB</span></div>
+      </div>
+      <div class="dots"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="elab">
+        <div data-s="4" data-e="5" style="top:0">페이지를 열기만 해도 플레이어 스크립트·이미지가 쏟아진다<br><span class="sub">2개면 2.4MB, 3개면 3.6MB · 대부분은 재생하지 않고 스크롤해 지나간다</span></div>
+        <div data-s="5" style="top:0"><b class="gr">파사드 패턴</b> · 썸네일 + 재생 버튼만 먼저 보여 주고<br><b>클릭할 때만</b> 실제 임베드를 로드한다<br><span class="sub mono" style="font-size:21px">lite-youtube-embed · lite-vimeo-embed</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- =============== S10 처방 지도 =============== -->
+<section class="slide" id="s10" data-steps="5" data-part="정리" data-title="위치별 처방 지도" data-pages="p. 563–568">
+  <div class="bd">
+    <div class="pm" data-s="0">
+      <div class="pm-bar"><i></i><i></i><i></i><span>제품 소개 페이지</span></div>
+      <div class="vpbox" style="top:58px;height:520px"><span>뷰포트 (첫 화면)</span></div>
+      <div class="slot s-h" style="top:80px;height:300px"><b>① 히어로 동영상</b><small>LCP</small></div>
+      <div class="slot s-l" style="top:398px;height:160px"><b>② 자동 재생 루프</b><small>GIF 대체용</small></div>
+      <div class="slot s-b" style="top:606px;height:120px"><b>③ 하단 일반 동영상</b></div>
+      <div class="slot s-y" style="top:742px;height:120px"><b>④ 유튜브 임베드</b></div>
+    </div>
+    <div class="msg" data-s="5">같은 동영상이라도 역할과 위치가 전략을 정한다</div>
+    <div class="link" style="top:234px" data-s="1"></div>
+    <div class="rx panel" style="top:160px;height:150px" data-s="1"><h4>① 히어로 = LCP</h4><p><span class="or">포스터</span>(WebP·AVIF) + <span class="mono">preload as="image" fetchpriority="high"</span><br>동영상은 <span class="mono">preload="metadata"</span> · <span class="mono">aspect-ratio</span>로 자리 예약</p></div>
+    <div class="link" style="top:477px" data-s="2"></div>
+    <div class="rx panel" style="top:413px;height:130px" data-s="2"><h4>② 자동 재생 루프</h4><p><span class="mono">muted playsinline</span> + <span class="mono">data-src</span> → 인터섹션 옵저버가 보일 때 로드</p></div>
+    <div class="link" style="top:665px" data-s="3"></div>
+    <div class="rx panel" style="top:600px;height:126px" data-s="3"><h4>③ 하단 일반 동영상</h4><p><span class="mono">preload="none"</span> + 마우스를 올리면 <span class="mono">metadata</span></p></div>
+    <div class="link" style="top:801px" data-s="4"></div>
+    <div class="rx panel" style="top:740px;height:126px" data-s="4"><h4>④ 유튜브 임베드</h4><p>파사드 패턴 · 1.3MB → 약 100KB, 클릭할 때만 진짜 임베드</p></div>
+  </div>
+</section>
+
+<!-- =============== S11 면접 질문 =============== -->
+<section class="slide" id="s11" data-steps="2" data-part="면접 질문" data-title="스터디원에게 던지는 질문 2개" data-pages="p. 560–568">
+  <div class="bd">
+    <div class="qa panel a1" style="top:0" data-s="0">
+      <div class="qn">Q1</div>
+      <h3>히어로 동영상이 LCP 요소인데 LCP가 느립니다. 팀원이 <span class="mono cy" style="font-size:30px">&lt;link rel="preload" as="video"&gt;</span>를 추가하자고 합니다. 어떻게 답하시겠어요?</h3>
+      <div class="ans"><div class="cover">→ 키로 답 공개</div><div class="body">그 프리로드는 크롬에서 작동하지 않습니다. 동영상은 readyState 2(<span class="mono">loadeddata</span>)가 돼야 첫 프레임이 보여 그전까진 검은 화면입니다. 대신 작은 <span class="or">포스터</span>(WebP·AVIF)를 지정하고 <span class="mono">preload as="image"</span> + <span class="mono">fetchpriority="high"</span>로 최우선 로드합니다(1.55초 → 1.23초 → 1.2초). 포스터·동영상 비율을 맞추고 <span class="mono">aspect-ratio</span>로 자리를 예약해 CLS도 막습니다.</div></div>
+    </div>
+    <div class="qa panel a2" style="top:450px" data-s="0">
+      <div class="qn">Q2</div>
+      <h3>화면 밖 자동 재생 동영상을 지연 로딩할 때 왜 <span class="mono cy" style="font-size:30px">src</span> 대신 <span class="mono cy" style="font-size:30px">data-src</span>를 쓰나요? <span class="mono cy" style="font-size:30px">muted</span>와 <span class="mono cy" style="font-size:30px">playsinline</span>은 왜 필요한가요?</h3>
+      <div class="ans"><div class="cover">→ 키로 답 공개</div><div class="body">autoplay 동영상은 HTML에 src가 있으면 페이지 로딩과 동시에 다운로드를 시작합니다. 주소를 <span class="mono">data-src</span>에 숨기면 요청이 없고, 인터섹션 옵저버가 뷰포트 진입을 감지하면 src로 복사한 뒤 <span class="mono">load()</span>로 그때 받고 <span class="mono">unobserve</span>합니다. <span class="mono">muted</span>가 없으면 소리 있는 자동 재생이 차단되고, <span class="mono">playsinline</span>이 없으면 iOS 사파리가 전체 화면 재생을 시도하며 자동 재생을 무시합니다.</div></div>
+    </div>
+  </div>
+</section>
+
+</div>
+
+<script>
+{
+  const stage = document.getElementById('stage');
+  const slides = [...document.querySelectorAll('.slide')];
+
+  /* header */
+  for (const s of slides) {
+    const hd = document.createElement('div');
+    hd.className = 'hd';
+    hd.innerHTML = '<span class="tag"></span><span class="ttl"></span><div class="hr">' +
+      (s.dataset.concept ? '<span class="concept">개념도</span>' : '') + '<span class="pg"></span></div>';
+    hd.querySelector('.tag').textContent = s.dataset.part;
+    hd.querySelector('.ttl').textContent = s.dataset.title;
+    hd.querySelector('.pg').textContent = s.dataset.pages;
+    s.prepend(hd);
+  }
+
+  /* fit stage */
+  const fit = () => {
+    const k = Math.min(innerWidth / 1920, innerHeight / 1080);
+    stage.style.transform = 'scale(' + k + ') translate(-50%,-50%)';
+    stage.style.left = '50%'; stage.style.top = '50%';
+    stage.style.transformOrigin = '0 0';
+    stage.style.transform = 'translate(-50%,-50%) scale(' + k + ')';
+    stage.style.transformOrigin = 'center center';
+  };
+  addEventListener('resize', fit); fit();
+
+  /* per-slide extras driven by step */
+  const extra = {
+    s4(sl, st) {
+      const cur = st < 1 ? 0 : st < 2 ? 1 : st < 3 ? 2 : 4;
+      sl.querySelectorAll('tbody tr').forEach(tr => {
+        const r = +tr.dataset.r;
+        tr.classList.toggle('now', st >= 0 && (st >= 3 ? r >= 3 : r === cur));
+        tr.classList.toggle('past', st >= 0 && r < cur && !(st >= 3 && r >= 3));
+        tr.classList.toggle('redz', st >= 2 && r <= 1);
+      });
+    },
+    s8(sl, st) {
+      const map = { 1: '.L1', 2: '.L2', 3: '.L3', 4: '.L4', 5: '.L5' };
+      sl.querySelectorAll('.ln').forEach(l => l.classList.remove('hl'));
+      sl.querySelectorAll('.h6').forEach(l => l.classList.remove('hl'));
+      if (map[st]) sl.querySelectorAll(map[st]).forEach(l => l.classList.add('hl'));
+      if (st === 6) sl.querySelectorAll('.h6').forEach(l => l.classList.add('hl'));
+    }
+  };
+
+  const apply = (sl, st) => {
+    sl.querySelectorAll('[data-s],[data-e]').forEach(el => {
+      const s = el.dataset.s !== undefined ? +el.dataset.s : 0;
+      const e = el.dataset.e !== undefined ? +el.dataset.e : 99;
+      el.classList.toggle('on', st >= s && st < e);
+    });
+    for (let k = 0; k <= 8; k++) sl.classList.toggle('st' + k, st >= k);
+    if (extra[sl.id]) extra[sl.id](sl, st);
+  };
+
+  let si = 0, st = 0, timers = [];
+  const clearT = () => { timers.forEach(clearTimeout); timers = []; };
+
+  const instant = (sl, fn) => {
+    sl.classList.add('instant'); fn(); void sl.offsetWidth;
+    requestAnimationFrame(() => requestAnimationFrame(() => sl.classList.remove('instant')));
+  };
+
+  const show = (i, step, noAnim) => {
+    clearT();
+    slides.forEach((s, k) => s.classList.toggle('active', k === i));
+    const sl = slides[i];
+    if (noAnim) { instant(sl, () => apply(sl, step)); }
+    else {
+      instant(sl, () => apply(sl, -1));
+      timers.push(setTimeout(() => apply(sl, step), 60));
+    }
+    si = i; st = step;
+  };
+
+  const next = () => {
+    const max = +slides[si].dataset.steps;
+    if (st < max) { st++; apply(slides[si], st); }
+    else if (si < slides.length - 1) show(si + 1, 0);
+  };
+  const prev = () => {
+    if (st > 0) { st--; apply(slides[si], st); }
+    else if (si > 0) show(si - 1, +slides[si - 1].dataset.steps, true);
+  };
+  const replay = () => {
+    const sl = slides[si], target = st;
+    clearT();
+    instant(sl, () => apply(sl, -1));
+    for (let k = 0; k <= target; k++) timers.push(setTimeout(() => apply(sl, k), 80 + k * 900));
+  };
+
+  const fs = () => {
+    if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    }
+  };
+
+  addEventListener('keydown', e => {
+    if (['ArrowRight', ' ', 'PageDown', 'Enter'].includes(e.key)) { e.preventDefault(); fs(); next(); }
+    else if (['ArrowLeft', 'PageUp', 'Backspace'].includes(e.key)) { e.preventDefault(); fs(); prev(); }
+    else if (e.key === 'r' || e.key === 'R' || e.key === 'ㄱ') { replay(); }
+    else if (e.key === 'f' || e.key === 'F' || e.key === 'ㄹ') { fs(); }
+    else if (e.key === 'Home') show(0, 0);
+  });
+  addEventListener('click', () => { fs(); next(); });
+
+  let idle;
+  addEventListener('mousemove', () => {
+    document.body.classList.remove('idle'); clearTimeout(idle);
+    idle = setTimeout(() => document.body.classList.add('idle'), 1500);
+  });
+
+  window.__go = (i, s) => show(i, s, true);
+  window.__count = () => slides.map(s => +s.dataset.steps);
+  show(0, 0);
+}
+</script>
+</body>
+</html>
