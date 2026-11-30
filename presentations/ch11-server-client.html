@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ch11 서버와 클라이언트</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/*
+VOICE: 스터디 발표, 차분하고 정확하게. 한 장면에 한 원리.
+IDEA: 브라우저(시안)와 서버(주황) 사이로 데이터와 코드가 오가는 배선도.
+PICTURE: 장면마다 움직이는 구조도 하나가 화면의 대부분을 차지.
+COLOUR and TYPE: 리액트 다크 #23272F, 시안=클라이언트, 주황=서버, 노랑=강조, 빨강=비용·위험, 회색=버려짐. Noto Sans KR + JetBrains Mono.
+LAYOUT: 1920×1080 고정 무대를 화면에 맞춰 축소, 좌상단 제목, 아래 큰 그림.
+*/
+:root{--bg:#23272F;--panel:#2C313B;--panel2:#343A46;--line:#454C5A;--ink:#F6F7F9;--mute:#99A1B3;--dim:#6B7385;
+--cy:#58C4DC;--or:#F4A25B;--ye:#FFD866;--re:#F06B6B;--gr:#5A6170;--code:#16181D;color-scheme:dark}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;background:#16181D;overflow:hidden;cursor:default}
+body{font-family:"Noto Sans KR","Noto Sans CJK KR","Apple SD Gothic Neo",sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased}
+#stage{position:absolute;left:50%;top:50%;width:1920px;height:1080px;background:var(--bg);transform-origin:center center;overflow:hidden}
+.slide{position:absolute;inset:0;padding:70px 110px;opacity:0;visibility:hidden;transition:opacity .35s}
+.slide.cur{opacity:1;visibility:visible}
+.hd{position:absolute;left:110px;top:62px;right:110px}
+.tag{display:inline-block;font-size:24px;font-weight:700;color:var(--cy);padding:6px 16px;border:2px solid rgba(88,196,220,.45);border-radius:999px;margin-bottom:14px}
+.tag.o{color:var(--or);border-color:rgba(244,162,91,.5)}
+h2{font-size:54px;line-height:1.15;font-weight:900;letter-spacing:-.01em}
+.pg{position:absolute;right:0;top:8px;font-size:22px;color:var(--dim)}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+.cy{color:var(--cy)}.or{color:var(--or)}.ye{color:var(--ye)}.re{color:var(--re)}.mu{color:var(--mute)}.gr{color:var(--gr)}
+.abs{position:absolute}
+.box{position:absolute;border-radius:22px;border:3px solid var(--line);background:var(--panel)}
+.box.c{border-color:var(--cy);background:rgba(88,196,220,.06)}
+.box.s{border-color:var(--or);background:rgba(244,162,91,.06)}
+.blab{position:absolute;top:-22px;left:24px;padding:2px 14px;font-size:24px;font-weight:700;background:var(--bg);border-radius:8px}
+.chip{display:inline-block;padding:8px 18px;border-radius:12px;font-size:26px;font-weight:700;background:var(--panel2)}
+.chip.c{background:rgba(88,196,220,.16);color:var(--cy)}
+.chip.s{background:rgba(244,162,91,.16);color:var(--or)}
+.chip.y{background:rgba(255,216,102,.16);color:var(--ye)}
+.chip.r{background:rgba(240,107,107,.16);color:var(--re)}
+.code{background:var(--code);border-radius:18px;padding:26px 30px;font-family:"JetBrains Mono",ui-monospace,monospace;font-size:22px;line-height:1.6;white-space:pre;color:#D8DEE9;border:2px solid #2A2F38}
+.code .k{color:#C3A6FF}.code .s{color:#A8D8A0}.code .cm{color:#6B7385}.code .n{color:#F78C6C}
+.code .ln{display:block;margin:0 -30px;padding:0 30px;border-left:5px solid transparent;transition:background .4s,border-color .4s,opacity .4s}
+.code .ln.hl{background:rgba(255,216,102,.14);border-left-color:var(--ye)}
+.code .ln.dimmed{opacity:.28}
+.arrow{position:absolute;height:4px;background:var(--mute);transform-origin:left center}
+.arrow::after{content:"";position:absolute;right:-4px;top:50%;width:0;height:0;border-left:16px solid var(--mute);border-top:10px solid transparent;border-bottom:10px solid transparent;transform:translateY(-50%)}
+.arrow.c{background:var(--cy)}.arrow.c::after{border-left-color:var(--cy)}
+.arrow.s{background:var(--or)}.arrow.s::after{border-left-color:var(--or)}
+.arrow.r{background:var(--re)}.arrow.r::after{border-left-color:var(--re)}
+.arrow.y{background:var(--ye)}.arrow.y::after{border-left-color:var(--ye)}
+.arrow{transform:var(--tf,none)!important}
+.arrow.l{--tf:scaleX(-1);transform-origin:center center}
+.arrow.v{width:4px!important}
+.arrow.v::after{right:auto;top:auto;left:50%;bottom:-14px;border:none;border-left:11px solid transparent;border-right:11px solid transparent;border-top:18px solid var(--mute);transform:translateX(-50%)}
+.arrow.v.s::after{border-top-color:var(--or);border-left-color:transparent}
+.arrow.v.c::after{border-top-color:var(--cy);border-left-color:transparent}
+.on .arrow.in{animation-name:fadeonly}
+@keyframes fadeonly{to{opacity:1}}
+/* 진입 애니메이션 */
+.in{opacity:0;transform:translateY(18px)}
+.on .in{animation:rise .6s cubic-bezier(.2,.7,.2,1) forwards;animation-delay:var(--d,0s)}
+@keyframes rise{to{opacity:1;transform:none}}
+/* 단계 */
+.st1,.st2,.st3,.st4,.st5{opacity:0;transform:translateY(16px);transition:opacity .5s var(--d,0s),transform .5s var(--d,0s)}
+.s1 .st1,.s2 .st2,.s3 .st3,.s4 .st4,.s5 .st5{opacity:1;transform:none}
+.s1 .out1,.s2 .out2,.s3 .out3,.s4 .out4{opacity:0!important;transition:opacity .4s}
+#bar{position:absolute;left:0;bottom:0;height:5px;background:var(--cy);opacity:.55;transition:width .4s}
+
+/* 1 표지 */
+.cover-k{font-size:30px;font-weight:700;color:var(--cy);letter-spacing:.04em}
+.cover-t{font-size:84px;font-weight:900;line-height:1.12;margin-top:24px;letter-spacing:-.02em}
+.cover-s{font-size:40px;font-weight:700;color:var(--ye);margin-top:40px}
+.cover-r{font-size:26px;color:var(--mute);margin-top:60px;line-height:1.7}
+.cv-blk{position:absolute;width:250px;height:62px;border-radius:12px;font-size:22px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.on .cv-move{animation:cvmove 1.4s cubic-bezier(.6,0,.2,1) forwards;animation-delay:var(--d)}
+@keyframes cvmove{to{transform:translateX(420px);background:rgba(244,162,91,.2);color:var(--or)}}
+
+/* 2 SPA */
+.bw{position:absolute;width:760px;height:430px;border-radius:18px;border:3px solid var(--line);background:#1B1E24;overflow:hidden}
+.bw .url{height:54px;background:var(--panel2);display:flex;align-items:center;padding:0 20px;gap:10px;font-size:22px;color:var(--mute)}
+.bw .url i{width:14px;height:14px;border-radius:50%;background:var(--gr);display:inline-block}
+.bw .url span{margin-left:16px;background:#23272F;border-radius:8px;padding:4px 16px;flex:1}
+.bw .nav{height:62px;display:flex;gap:16px;align-items:center;padding:0 24px;border-bottom:2px solid var(--line)}
+.bw .nav b{font-size:22px;padding:6px 16px;border-radius:8px;background:var(--panel2);color:var(--mute)}
+.bw .nav b.go{outline:3px solid var(--ye);color:var(--ye)}
+.bw .ct{position:absolute;left:24px;right:24px;top:140px;bottom:24px;border-radius:12px;background:var(--panel2);display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:700;color:var(--mute)}
+.bw .flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+.s1 .mpa .flash{animation:flash 1.1s ease .2s}
+@keyframes flash{0%{opacity:0}15%{opacity:.95}55%{opacity:.95}100%{opacity:0}}
+.s1 .mpa .ct{animation:swapM 1.1s ease .2s forwards}
+@keyframes swapM{0%,50%{color:var(--mute)}51%,100%{color:var(--ink)}}
+.spa .ct{transition:background .6s .3s,color .6s .3s}
+.s2 .spa .ct{background:rgba(88,196,220,.22);color:var(--cy)}
+.cmp{position:absolute;left:110px;right:110px;top:770px;border-collapse:collapse;font-size:28px}
+.cmp td,.cmp th{padding:14px 24px;border-bottom:2px solid var(--line);text-align:left}
+.cmp th{color:var(--mute);font-size:24px;font-weight:700}
+
+/* 3 번들 */
+.jar{position:absolute;left:180px;top:240px;width:520px;height:720px;border:4px solid var(--cy);border-top:none;border-radius:0 0 26px 26px}
+.jar-l{position:absolute;left:180px;top:975px;width:520px;text-align:center;font-size:26px;color:var(--cy);font-weight:700}
+.blk{position:absolute;left:16px;right:16px;height:96px;border-radius:12px;display:flex;align-items:center;justify-content:space-between;padding:0 26px;font-size:27px;font-weight:700;background:var(--panel2);border:2px solid var(--line);opacity:0;transform:translateY(-500px)}
+.blk small{font-size:21px;color:var(--mute);font-weight:500}
+.s1 .blk{animation:drop .55s cubic-bezier(.3,1.4,.5,1) forwards;animation-delay:var(--d)}
+@keyframes drop{to{opacity:1;transform:none}}
+.hbar{height:64px;border-radius:10px;background:var(--cy);width:0;transition:width 1.4s cubic-bezier(.2,.7,.2,1) var(--d,0s);display:flex;align-items:center;justify-content:flex-end;padding-right:0;font-size:26px;font-weight:900;color:#13161b;overflow:hidden;white-space:nowrap}
+.s2 .hbar{width:var(--w)}
+.hbar::after{content:"";width:18px;flex:none}
+
+/* 4 타임라인 */
+.phone{position:absolute;left:130px;top:250px;width:300px;height:560px;border:4px solid var(--line);border-radius:40px;background:#1B1E24;padding:30px 20px}
+.phone .scr{width:100%;height:100%;border-radius:18px;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;color:#9aa0aa;font-size:24px;font-weight:700}
+.spin{width:54px;height:54px;border:6px solid #dde1e7;border-top-color:#9aa0aa;border-radius:50%;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.tl{position:absolute;left:540px;width:1270px}
+.tlrow{position:relative;height:88px;background:var(--panel);border-radius:14px}
+.seg{position:absolute;top:0;height:88px;border-radius:14px;width:0;transition:width 1.3s linear;display:flex;align-items:center;padding-left:0;text-indent:18px;font-size:24px;font-weight:700;white-space:nowrap;overflow:hidden;color:#13161b}
+.s1 .seg.a,.s2 .seg.b,.s3 .seg.c,.s4 .seg.lo{width:var(--w)}
+.axis{position:absolute;left:0;right:0;font-size:22px;color:var(--mute)}
+.axis span{position:absolute;transform:translateX(-50%);white-space:nowrap}.axis span.end{transform:translateX(-100%)}.axis span.st{transform:none}
+.click{position:absolute;font-size:24px;font-weight:700;color:var(--re)}
+.s3 .click{animation:bounce 1.2s ease 1.3s both}
+@keyframes bounce{0%{opacity:0;transform:translateY(0)}30%{opacity:1;transform:translateY(0)}60%{opacity:1;transform:translateY(-34px)}100%{opacity:1;transform:translateY(-20px)}}
+
+/* 5 */
+.card{position:absolute;border-radius:22px;background:var(--panel);border:3px solid var(--line);padding:34px 38px}
+.opt{transition:border-color .5s 1s,opacity .5s 1s,background .5s 1s}
+.s1 .opt.no{opacity:.4}
+.s1 .opt.yes{border-color:var(--ye);background:rgba(255,216,102,.08)}
+.big{font-size:40px;font-weight:900;line-height:1.3}
+.mid{font-size:30px;line-height:1.55}
+.sm{font-size:24px;line-height:1.5}
+
+/* 6 */
+.reason{display:flex;align-items:center;gap:18px;font-size:30px;font-weight:700;margin-bottom:22px}
+.reason b{width:46px;height:46px;border-radius:50%;background:rgba(244,162,91,.2);color:var(--or);display:flex;align-items:center;justify-content:center;font-size:24px;flex:none}
+.t4{position:absolute;top:800px;width:395px;height:170px;border-radius:18px;background:var(--panel);border:3px solid var(--line);padding:24px 26px}
+.t4 .n{font-size:22px;color:var(--or);font-weight:900}
+.t4 .t{font-size:30px;font-weight:900;margin-top:8px;line-height:1.25}
+.t4.star{border-color:var(--ye)}
+
+/* 7 */
+.mt{position:absolute;width:200px;white-space:nowrap;border-radius:12px;background:var(--panel2);border:2px solid var(--line);padding:12px 16px;font-size:20px;line-height:1.5}
+.mt b{display:block;font-size:22px;color:var(--ink)}
+.mt span{color:var(--mute)}
+.gear{display:inline-block;animation:spin 3s linear infinite}
+.pbar{position:absolute;height:44px;border-radius:8px;width:0;transition:width .9s linear;font-size:20px;font-weight:700;display:flex;align-items:center;padding-left:0;text-indent:12px;color:#13161b;white-space:nowrap;overflow:hidden;background:var(--or)}
+.s1 .pbar{width:var(--w)}
+
+/* 8 */
+.lane{position:absolute;left:110px;right:110px;height:250px;border-radius:22px;background:var(--panel)}
+.lane .lt{position:absolute;left:30px;top:24px;font-size:30px;font-weight:900}
+.lane .ls{position:absolute;left:30px;top:74px;font-size:22px;color:var(--mute);width:290px;line-height:1.45}
+.tick{position:absolute;top:30px;width:300px;text-align:center;font-size:22px;color:var(--mute)}
+.work{position:absolute;bottom:34px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:23px;font-weight:700;text-align:center;line-height:1.25}
+
+/* 9 */
+.dot{position:absolute;width:14px;height:14px;border-radius:4px;opacity:0;transition:transform 1.1s cubic-bezier(.5,0,.3,1),opacity .3s}
+.dot.a{background:var(--re)}.dot.b{background:var(--or)}
+.db{position:absolute;width:170px;height:200px}
+.db .cyl{position:absolute;inset:0;border:3px solid var(--or);border-radius:50%/22%;background:rgba(244,162,91,.08)}
+.db .tx{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:24px;font-weight:700;color:var(--or);line-height:1.3;text-align:center}
+.gauge{position:absolute;height:22px;border-radius:11px;background:#1B1E24;border:2px solid var(--line);overflow:hidden}
+.gauge i{display:block;height:100%;width:6%;background:var(--cy);transition:width 2.2s ease .6s,background 2.2s ease .6s}
+.s1 .gauge i{width:94%;background:var(--re)}
+.mb{position:absolute;bottom:22px;width:34px;border-radius:5px 5px 0 0;background:var(--cy);height:0;transition:height .6s var(--d,0s)}
+.s2 .mb{height:var(--h)}
+
+/* 10 */
+.rc{font-size:28px;line-height:1}
+.rc .r{display:flex;justify-content:space-between;padding:16px 0;border-bottom:2px dashed var(--line)}
+.rc .tot{font-size:38px;font-weight:900;border:none;padding-top:26px}
+.tamper{position:relative}
+.tamper .new{position:absolute;right:0;top:0;opacity:0;color:var(--re);font-weight:900;transition:opacity .4s 1.2s}
+.tamper .old{transition:opacity .4s 1.2s}
+.s1 .tamper .new{opacity:1}.s1 .tamper .old{opacity:0}
+.flowbox{position:absolute;left:0;right:0;border-radius:16px;padding:16px 22px;font-size:24px;line-height:1.45;border:3px solid}
+.stamp{position:absolute;font-size:30px;font-weight:900;color:var(--re);border:4px solid var(--re);border-radius:12px;padding:6px 18px;transform:rotate(-8deg)}
+.s2 .strike{text-decoration:line-through;text-decoration-color:var(--re);text-decoration-thickness:4px;opacity:.5;transition:opacity .5s}
+
+/* 11 */
+.lib{position:absolute;height:110px;border-radius:14px;display:flex;align-items:center;justify-content:space-between;padding:0 28px;font-size:30px;font-weight:900;transition:transform 1.2s cubic-bezier(.6,0,.2,1),background 1.2s,color 1.2s,border-color 1.2s}
+.lib.mv{background:rgba(240,107,107,.14);color:var(--re);border:3px solid var(--re)}
+.s1 .lib.mv{transform:translateX(980px);background:rgba(244,162,91,.14);color:var(--or);border-color:var(--or)}
+.shrink{transition:height 1.2s cubic-bezier(.6,0,.2,1) .4s}
+.s1 .shrink{height:300px!important}
+
+/* 12 */
+.jl{display:block;transition:opacity .5s,color .5s;font-size:23px}
+.s1 .jl.x{opacity:.35;color:var(--gr);text-decoration:line-through}
+.jl.ok{transition:color .5s}
+.s1 .jl.ok{color:var(--ye)}
+.wf{position:absolute;height:50px;border-radius:10px;width:0;font-size:21px;font-weight:700;display:flex;align-items:center;padding-left:0;text-indent:14px;white-space:nowrap;overflow:hidden;color:#13161b;transition:width .8s linear var(--d)}
+.s2 .wf{width:var(--w)}
+
+/* 13 */
+.node{position:absolute;border-radius:20px;border:3px solid;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;font-weight:900}
+.pkt{position:absolute;border-radius:12px;padding:10px 16px;font-size:21px;line-height:1.45;font-family:"JetBrains Mono",monospace;background:#1B1E24;border:2px solid var(--or)}
+.fld{display:block;transition:opacity .5s .2s,color .5s .2s}
+.s2 .fld.x{opacity:.25;text-decoration:line-through}
+.s2 .fld.ok{color:var(--ye)}
+
+/* 14 */
+.q .ln,.r .ln{transition:opacity .4s,background .4s,border-color .4s}
+.q .ln.d,.r .ln.d{opacity:.25}
+.s1 .q1,.s2 .q2,.s3 .q3{opacity:1!important;background:rgba(255,216,102,.14);border-left-color:var(--ye)!important}
+
+/* 15 */
+.tbl{position:absolute;left:110px;width:1700px;top:250px;border-collapse:separate;border-spacing:0;font-size:30px}
+.tbl th,.tbl td{padding:28px 30px;border-bottom:2px solid var(--line);text-align:left;vertical-align:middle}
+.tbl thead th{font-size:30px;font-weight:900}
+.tbl tbody th{color:var(--mute);font-size:26px;font-weight:700;width:330px}
+
+/* 16 */
+.mini{position:absolute;border-radius:12px;border:3px solid;font-size:22px;font-weight:700;display:flex;align-items:center;justify-content:center;transition:border-color .5s,background .5s,color .5s}
+.s1 .bffbox{border-color:var(--re)!important;background:rgba(240,107,107,.18)!important;color:var(--re)!important}
+.s1 .cut{background:var(--re)!important;opacity:.9}
+.cut{transition:background .5s}
+.nq{position:absolute;height:3px;background:var(--re);transform-origin:left center;opacity:0;transition:opacity .3s var(--d)}
+.s2 .nq{opacity:1}
+.s3 .nq{opacity:.1!important}
+
+/* 17 */
+.sumrow{position:absolute;left:110px;right:110px;height:150px;border-radius:22px;background:var(--panel);display:flex;align-items:center;padding:0 44px;gap:34px;font-size:34px;font-weight:700}
+
+/* 18 */
+.qa{position:absolute;left:110px;right:110px;border-radius:22px;background:var(--panel);padding:32px 40px}
+.qa .qq{font-size:34px;font-weight:900;line-height:1.35}
+.qa .qq b{color:var(--cy);margin-right:14px}
+.qa .an{margin-top:20px;font-size:26px;line-height:1.6;color:var(--ink);position:relative}
+.qa .cover{position:absolute;inset:-6px -10px;border-radius:12px;background:var(--panel2);display:flex;align-items:center;justify-content:center;font-size:24px;color:var(--mute);transition:opacity .5s}
+.s1 .c1,.s2 .c2{opacity:0}
+</style>
+</head>
+<body>
+<div id="stage">
+
+<!-- 1 표지 -->
+<section class="slide" data-steps="0">
+  <div class="abs" style="left:110px;top:230px;width:1000px">
+    <div class="cover-k in">프론트엔드 성능 최적화 · CHAPTER 11</div>
+    <div class="cover-t in" style="--d:.15s">서버가 할 수 있는 일은<br>클라이언트가 하지 않게 하라</div>
+    <div class="cover-s in" style="--d:.35s">클라이언트는 얇게, 서버는 똑똑하게</div>
+    <div class="cover-r in" style="--d:.5s">11.1 SPA가 가져온 번들 크기 폭발<br>11.2 클라이언트 로직을 서버로 이동하기</div>
+  </div>
+  <div class="box c in" style="left:1110px;top:300px;width:300px;height:520px;--d:.3s"><div class="blab cy">브라우저</div></div>
+  <div class="box s in" style="left:1530px;top:300px;width:300px;height:520px;--d:.4s"><div class="blab or">서버</div></div>
+  <div class="cv-blk cv-move" style="left:1135px;top:360px;background:rgba(88,196,220,.18);color:var(--cy);--d:1.1s">데이터 집계</div>
+  <div class="cv-blk cv-move" style="left:1135px;top:440px;background:rgba(88,196,220,.18);color:var(--cy);--d:1.3s">할인 계산</div>
+  <div class="cv-blk cv-move" style="left:1135px;top:520px;background:rgba(88,196,220,.18);color:var(--cy);--d:1.5s">마크다운 파싱</div>
+  <div class="cv-blk cv-move" style="left:1135px;top:600px;background:rgba(88,196,220,.18);color:var(--cy);--d:1.7s">데이터 조합</div>
+  <div class="cv-blk" style="left:1135px;top:700px;background:rgba(88,196,220,.18);color:var(--cy)">화면 · 클릭 처리</div>
+</section>
+
+<!-- 2 SPA -->
+<section class="slide" data-steps="3">
+  <div class="hd"><div class="tag">문제 · 11.1</div><h2>SPA는 화면 전환을 브라우저가 맡는다</h2><div class="pg">p.459</div></div>
+  <div class="abs in" style="left:110px;top:236px;font-size:30px;font-weight:900">MPA <span class="mu" style="font-size:24px;font-weight:500">기존 방식</span></div>
+  <div class="bw mpa in" style="left:110px;top:290px">
+    <div class="url"><i></i><i></i><i></i><span>shop.com/products</span></div>
+    <div class="nav"><b>홈</b><b class="go">상품</b><b>마이</b></div>
+    <div class="ct">페이지 전체</div>
+    <div class="flash"></div>
+  </div>
+  <div class="abs st1" style="left:110px;top:736px;--d:.3s"><span class="chip s">이동할 때마다 서버에서 새 HTML 전체를 받음</span></div>
+  <div class="abs in" style="left:1050px;top:236px;font-size:30px;font-weight:900;--d:.1s">SPA <span class="mu" style="font-size:24px;font-weight:500">Single Page Application</span></div>
+  <div class="bw spa in" style="left:1050px;top:290px;--d:.1s">
+    <div class="url"><i></i><i></i><i></i><span>shop.com/products</span></div>
+    <div class="nav"><b>홈</b><b class="go">상품</b><b>마이</b></div>
+    <div class="ct">바뀌는 부분만</div>
+  </div>
+  <div class="abs st2" style="left:1050px;top:736px;--d:.3s"><span class="chip c">JS가 필요한 부분만 다시 그림 · 깜빡임 없음</span></div>
+  <table class="cmp st3" style="top:810px">
+    <tr><th style="width:280px">구분</th><th>MPA</th><th>SPA</th></tr>
+    <tr><td class="mu">화면 렌더링</td><td>주로 서버</td><td class="cy">주로 클라이언트 (라우팅 · 상태 · 렌더링)</td></tr>
+    <tr><td class="mu">초기 로딩</td><td>페이지별 리소스</td><td class="ye">초기 JavaScript 부담이 커질 수 있음</td></tr>
+  </table>
+</section>
+
+<!-- 3 번들 쌓임 -->
+<section class="slide" data-steps="2">
+  <div class="hd"><div class="tag">문제 · 11.1</div><h2>브라우저가 맡은 만큼 번들이 쌓인다</h2><div class="pg">p.459</div></div>
+  <div class="jar in"></div>
+  <div class="jar-l in">bundle.js</div>
+  <div class="blk" style="top:854px;left:196px;width:488px;--d:0s">프레임워크 런타임 <small>React</small></div>
+  <div class="blk" style="top:746px;left:196px;width:488px;--d:.25s">라우팅 <small>React Router</small></div>
+  <div class="blk" style="top:638px;left:196px;width:488px;--d:.5s">상태 관리 <small>Redux</small></div>
+  <div class="blk" style="top:530px;left:196px;width:488px;--d:.75s">UI 컴포넌트 <small>라이브러리</small></div>
+  <div class="blk" style="top:422px;left:196px;width:488px;--d:1s">폼 검증 <small>라이브러리</small></div>
+  <div class="blk" style="top:314px;left:196px;width:488px;--d:1.25s">날짜 처리 <small>라이브러리</small></div>
+  <div class="abs st1" style="left:790px;top:280px;--d:1.6s">
+    <div class="sm mu">많은 SPA의 초기 번들 (Gzip 압축 전)</div>
+    <div style="font-size:64px;font-weight:900;margin-top:6px"><span class="ye">500KB+</span> <span class="mu" style="font-size:40px">·</span> 대규모 <span class="ye">1~2MB</span></div>
+  </div>
+  <div class="abs in" style="left:790px;top:480px;width:1000px;--d:.2s">
+    <div class="mid mu st2">모바일 웹페이지 JavaScript 크기 (중간값, HTTP Archive)</div>
+    <div class="st2" style="display:grid;grid-template-columns:170px 1fr;gap:22px 20px;align-items:center;margin-top:30px">
+      <div class="sm">2019년 8월</div><div><div class="hbar" style="--w:55%;background:var(--cy)">377KB</div></div>
+      <div class="sm">2025년 10월</div><div><div class="hbar" style="--w:100%;--d:.3s;background:var(--re)">680KB</div></div>
+    </div>
+    <div class="st2" style="--d:1.6s;margin-top:34px"><span class="chip y">연평균 약 13%씩 증가 · 기능이 늘수록 계속 커진다</span></div>
+  </div>
+</section>
+
+<!-- 4 비용 -->
+<section class="slide" data-steps="4">
+  <div class="hd"><div class="tag">문제 · 11.1</div><h2>번들이 크면, 다운로드만 느린 게 아니다</h2><div class="pg">p.459</div></div>
+  <div class="phone in"><div class="scr"><div class="spin"></div>빈 화면…</div></div>
+  <div class="abs st4" style="left:110px;top:840px;width:350px;text-align:center;--d:1.2s"><span class="chip y">사용자는 이 시간 내내<br>빈 화면을 본다</span></div>
+  <div class="tl" style="top:250px">
+    <div class="sm mu" style="margin-bottom:12px">일반 기기 · 압축된 JS 1MB · Slow 4G(1.44Mbps)</div>
+    <div class="tlrow">
+      <div class="seg a" style="left:0;--w:40%;background:var(--cy)">① 다운로드 약 5.6초</div>
+      <div class="seg b" style="left:40%;--w:17%;background:#8FD3E3">② 파싱·컴파일</div>
+      <div class="seg c" style="left:57%;--w:18%;background:var(--re)">③ 실행</div>
+    </div>
+    <div class="axis" style="top:132px"><span class="st" style="left:0">0초</span><span style="left:40%">5.6초</span><span style="left:75%">+ 수 초</span></div>
+    <div class="click" style="left:63%;top:-6px;opacity:0">클릭해도 반응 없음</div>
+  </div>
+  <div class="abs st3" style="left:1306px;top:450px;width:520px;--d:1.1s">
+    <div class="sm"><b class="re">메인 스레드 블로킹</b><br><span class="mu">JS를 실행하는 동안 화면 업데이트와 사용자 입력 처리가 밀린다</span></div>
+  </div>
+  <div class="tl" style="top:600px">
+    <div class="sm mu" style="margin-bottom:12px">중저사양 모바일 기기</div>
+    <div class="tlrow">
+      <div class="seg lo" style="left:0;--w:40%;background:var(--cy);transition-delay:0s">① 다운로드</div>
+      <div class="seg lo" style="left:40%;--w:30%;background:#8FD3E3;transition-delay:1.1s">② 파싱·컴파일 (더 오래)</div>
+      <div class="seg lo" style="left:70%;--w:30%;background:var(--re);transition-delay:2s">③ 실행 (더 오래)</div>
+    </div>
+    <div class="axis" style="top:132px"><span class="st" style="left:0">0초</span><span class="end" style="left:100%">빈 화면 수 초 ~ 십여 초</span></div>
+  </div>
+  <div class="abs sm mu in" style="left:540px;top:900px;width:1270px;--d:.3s">① 다운로드 시간은 책의 수치 · ②③ 구간 길이는 "추가로 수 초"를 나타낸 개념도</div>
+</section>
+
+<!-- 5 그래서 -->
+<section class="slide" data-steps="2">
+  <div class="hd"><div class="tag">문제 · 11.1</div><h2>최적화를 다 해도, 첫 방문은 무겁다</h2><div class="pg">p.460</div></div>
+  <div class="card in" style="left:110px;top:240px;width:1700px;height:220px;display:flex;align-items:center;gap:70px">
+    <div><div class="sm mu">지메일 · 2025년 10월 · 캐시 끄고 측정</div><div class="big" style="margin-top:8px">초기 JS 약 <span class="ye">30MB</span> <span class="mu" style="font-size:28px">(압축 전송 약 4MB)</span></div></div>
+    <div class="mid">요청 570개 중 <b class="ye">146개</b>가 JS<br>로딩 완료까지 <b class="ye">32초 이상</b></div>
+    <div class="sm mu" style="width:420px">코드 스플리팅, 지연 로딩,<br>서비스 워커 캐싱을 이미 적용</div>
+  </div>
+  <div class="card opt no st1" style="left:110px;top:520px;width:820px;height:230px">
+    <div class="sm mu">선택지 A</div><div class="big" style="margin-top:12px">최적화 기법을 더 쌓는다</div>
+    <div class="sm mu" style="margin-top:10px">번들 자체가 크면 첫 방문에 한계</div>
+  </div>
+  <div class="card opt yes st1" style="left:990px;top:520px;width:820px;height:230px">
+    <div class="sm mu">선택지 B</div><div class="big" style="margin-top:12px">클라이언트가 할 일 자체를 줄인다</div>
+    <div class="sm ye" style="margin-top:10px">서버와 클라이언트의 역할을 나눈다</div>
+  </div>
+  <div class="abs st2" style="left:990px;top:800px;width:820px">
+    <div class="mid"><span class="or" style="font-weight:900">11.2</span> 클라이언트 로직을 서버로 이동하기</div>
+    <div style="display:flex;gap:16px;margin-top:18px"><span class="chip s">① 로직을 서버로</span><span class="chip s">② API 응답 최적화 · BFF · GraphQL</span></div>
+  </div>
+</section>
+
+<!-- 6 전제 -->
+<section class="slide" data-steps="3">
+  <div class="hd"><div class="tag o">해결 ① · 11.2 로직을 서버로</div><h2>왜 서버로 옮기면 좋을까</h2><div class="pg">p.466~467</div></div>
+  <div class="box c in" style="left:110px;top:270px;width:420px;height:330px"><div class="blab cy">클라이언트</div>
+    <div class="abs" style="left:30px;top:50px;right:30px;font-size:28px;line-height:1.7">화면 그리기<br>클릭 · 입력 반응<br><span class="mu">받은 데이터 표시</span></div></div>
+  <div class="arrow s in l" style="left:560px;top:430px;width:180px"></div>
+  <div class="box s in" style="left:770px;top:270px;width:1040px;height:330px;--d:.1s"><div class="blab or">서버</div>
+    <div class="abs" style="left:40px;top:48px">
+      <div class="reason st1"><b>1</b>더 강력한 연산 능력</div>
+      <div class="reason st1" style="--d:.25s"><b>2</b>데이터베이스와 가까워서 데이터 접근이 빠름</div>
+      <div class="reason st1" style="--d:.5s"><b>3</b>클라이언트 번들에 포함되지 않음 <span class="ye">→ 초기 로딩 단축</span></div>
+    </div></div>
+  <div class="abs st2" style="left:110px;top:640px;width:1700px;height:110px;border-radius:18px;background:rgba(240,107,107,.12);border:3px solid var(--re);display:flex;align-items:center;padding:0 36px;font-size:30px;font-weight:700">
+    <span class="re" style="margin-right:22px">단, 무조건 옮기면 ✕</span>네트워크 왕복이 늘어 오히려 느려질 수 있다 <span class="ye" style="margin-left:auto">→ 이득이 분명한 것만</span></div>
+  <div class="t4 st3" style="left:110px;--d:0s"><div class="n">유형 1</div><div class="t">복잡한<br>데이터 변환</div></div>
+  <div class="t4 st3 star" style="left:545px;--d:.12s"><div class="n">유형 2</div><div class="t">대용량<br>필터링 · 집계</div></div>
+  <div class="t4 st3 star" style="left:980px;--d:.24s"><div class="n">유형 3</div><div class="t">복잡한<br>비즈니스 로직</div></div>
+  <div class="t4 st3" style="left:1415px;--d:.36s"><div class="n">유형 4</div><div class="t">무거운<br>라이브러리 작업</div></div>
+</section>
+
+<!-- 7 데이터 변환 -->
+<section class="slide" data-steps="2">
+  <div class="hd"><div class="tag o">해결 ① · 유형 1</div><h2>복잡한 데이터 변환: 조합은 서버에서</h2><div class="pg">p.467~470</div></div>
+  <div class="abs in sm" style="left:110px;top:226px;font-weight:700"><span class="re">나쁜 예</span> · 원시 데이터를 받아 브라우저에서 조합</div>
+  <div class="mt in" style="left:110px;top:300px"><b>products</b><span>name, tags</span></div>
+  <div class="mt in" style="left:110px;top:420px;--d:.1s"><b>inventory</b><span>quantity</span></div>
+  <div class="mt in" style="left:110px;top:540px;--d:.2s"><b>pricing</b><span>price, discount</span></div>
+  <div class="mt in" style="left:110px;top:660px;--d:.3s"><b>reviews</b><span>rating</span></div>
+  <div class="arrow c in" style="left:325px;top:525px;width:85px;--d:.4s"></div>
+  <div class="box c in" style="left:430px;top:290px;width:480px;height:470px;--d:.3s"><div class="blab cy">브라우저</div>
+    <div class="abs" style="left:28px;top:44px;right:28px;font-size:24px;line-height:1.7">
+      <div style="font-size:30px;font-weight:900"><span class="gear">⚙</span> 상품마다 반복</div>
+      <div class="mono" style="font-size:21px;color:var(--mute);margin-top:8px">find → 재고<br>filter + reduce → 통화별 가격<br>_.meanBy → 평균 별점<br>_.uniq → 태그 정규화</div>
+      <div style="margin-top:20px"><span class="chip r">lodash 약 70KB</span></div>
+      <div class="sm re" style="margin-top:14px">상품 1,000개면 1,000번</div>
+    </div></div>
+  <div class="abs st1 sm" style="left:1010px;top:226px;font-weight:700"><span class="ye">좋은 예</span> · 서버에서 변환해서 전달</div>
+  <div class="box s st1" style="left:1010px;top:290px;width:800px;height:330px"><div class="blab or">서버</div>
+    <div class="abs sm mu" style="left:30px;top:44px">상품 하나의 재고 · 가격 · 리뷰 조회</div>
+    <div class="abs sm" style="left:30px;top:100px;font-weight:700">순차 await</div>
+    <div class="pbar" style="left:220px;top:96px;--w:160px;transition-delay:.3s">재고</div>
+    <div class="pbar" style="left:385px;top:96px;--w:160px;transition-delay:1.2s">가격</div>
+    <div class="pbar" style="left:550px;top:96px;--w:160px;transition-delay:2.1s">리뷰</div>
+    <div class="abs sm" style="left:30px;top:180px;font-weight:700;color:var(--ye)">Promise.all</div>
+    <div class="pbar" style="left:220px;top:168px;--w:160px;transition-delay:.3s">재고</div>
+    <div class="pbar" style="left:220px;top:218px;--w:160px;transition-delay:.3s">가격</div>
+    <div class="pbar" style="left:220px;top:268px;--w:160px;transition-delay:.3s">리뷰</div>
+    <div class="abs sm ye" style="left:410px;top:220px">동시에 조회 → 더 빠르다</div>
+  </div>
+  <div class="arrow s v st2" style="left:1408px;top:640px;height:70px"></div>
+  <div class="box c st2" style="left:1010px;top:740px;width:800px;height:230px;--d:.2s"><div class="blab cy">브라우저</div>
+    <div class="abs mono" style="left:30px;top:40px;font-size:22px;line-height:1.5">{ id, name, inStock, pricing,<br>&nbsp;&nbsp;avgRating, reviewCount, tags }</div>
+    <div class="abs" style="left:30px;top:140px;display:flex;gap:14px"><span class="chip c">완성된 데이터를 렌더링만</span><span class="chip y">lodash −70KB</span></div>
+  </div>
+</section>
+
+<!-- 8 useMemo -->
+<section class="slide" data-steps="3">
+  <div class="hd"><div class="tag o">해결 ① · 유형 1 더 보기</div><h2>useMemo로 최적화했는데, 왜 서버로?</h2><div class="pg">p.467~468 · 노션</div></div>
+  <div class="tick in" style="left:530px;top:220px">첫 렌더링</div>
+  <div class="tick in" style="left:840px;top:220px">리렌더링</div>
+  <div class="tick in" style="left:1150px;top:220px">리렌더링</div>
+  <div class="tick in" style="left:1460px;top:220px">rawData 변경</div>
+  <div class="lane in" style="top:270px">
+    <div class="lt cy">useMemo</div><div class="ls">원시 데이터 다운로드 +<br>lodash 번들은 그대로</div>
+    <div class="work st1" style="left:430px;width:280px;height:150px;background:rgba(240,107,107,.85);color:#13161b">전체 상품<br>변환 계산</div>
+    <div class="work st1" style="left:740px;width:280px;height:60px;background:var(--panel2);color:var(--mute);--d:.4s">결과 재사용</div>
+    <div class="work st1" style="left:1050px;width:280px;height:60px;background:var(--panel2);color:var(--mute);--d:.6s">결과 재사용</div>
+    <div class="work st1" style="left:1360px;width:280px;height:150px;background:rgba(240,107,107,.85);color:#13161b;--d:.9s">다시 전체<br>변환 계산</div>
+  </div>
+  <div class="lane in" style="top:560px;--d:.1s">
+    <div class="lt or">서버로 이동</div><div class="ls">완성된 데이터만 받음<br>lodash 없음</div>
+    <div class="work st2" style="left:430px;width:280px;height:40px;background:rgba(88,196,220,.25);color:var(--cy)">표시만</div>
+    <div class="work st2" style="left:740px;width:280px;height:40px;background:rgba(88,196,220,.25);color:var(--cy);--d:.15s">표시만</div>
+    <div class="work st2" style="left:1050px;width:280px;height:40px;background:rgba(88,196,220,.25);color:var(--cy);--d:.3s">표시만</div>
+    <div class="work st2" style="left:1360px;width:280px;height:40px;background:rgba(88,196,220,.25);color:var(--cy);--d:.45s">표시만</div>
+    <div class="abs st2 sm or" style="left:430px;top:40px;font-weight:700;--d:.7s">변환 계산은 서버가 미리 끝내 둠 → 브라우저의 계산 칸은 비어 있다</div>
+  </div>
+  <div class="abs st3" style="left:110px;top:860px;width:1700px;height:120px;border-radius:18px;background:rgba(255,216,102,.1);border:3px solid var(--ye);display:flex;align-items:center;justify-content:center;gap:50px;font-size:34px;font-weight:900">
+    <span><span class="cy">useMemo</span> = 계산 <span class="ye">횟수</span>를 줄인다</span><span class="mu">vs</span><span><span class="or">서버 이동</span> = 클라이언트의 계산 <span class="ye">자체</span>를 없앤다</span></div>
+</section>
+
+<!-- 9 집계 -->
+<section class="slide" data-steps="3" id="agg">
+  <div class="hd"><div class="tag o">해결 ① · 유형 2</div><h2>대용량 집계: 12,000건 대신 12건</h2><div class="pg">p.470~471</div></div>
+  <div class="abs sm in" style="left:110px;top:205px;font-weight:700"><span class="re">나쁜 예</span> · <span class="mono">/api/sales/all</span> 전부 받아서 브라우저에서 reduce()</div>
+  <div class="box s in" style="left:110px;top:260px;width:760px;height:280px"><div class="blab or">서버</div></div>
+  <div class="db in" style="left:160px;top:300px"><div class="cyl"></div><div class="tx">sales<br>12,000건</div></div>
+  <div class="box c in" style="left:1150px;top:260px;width:660px;height:280px"><div class="blab cy">브라우저</div>
+    <div class="abs sm st1 re" style="left:28px;top:30px;font-weight:700;--d:1.6s">reduce()로 월별 합산 중… 메모리 ↑</div>
+    <div class="gauge" style="left:28px;right:28px;bottom:24px"><i></i></div></div>
+  <div class="abs st3" style="left:880px;top:330px;width:260px;text-align:center"><span class="chip r">12,000건<br>수 MB</span></div>
+
+  <div class="abs sm st2" style="left:110px;top:585px;font-weight:700"><span class="ye">좋은 예</span> · DB에서 집계하고 <span class="mono">/api/sales/monthly-summary</span>로 요약만</div>
+  <div class="box s st2" style="left:110px;top:635px;width:760px;height:330px"><div class="blab or">서버</div>
+    <div class="abs sm or" style="left:300px;top:22px;font-weight:700">aggregate · $group · $sum → 월별 합계</div></div>
+  <div class="db st2" style="left:160px;top:705px"><div class="cyl"></div><div class="tx">sales<br>12,000건</div></div>
+  <div class="box c st2" style="left:1150px;top:635px;width:660px;height:330px"><div class="blab cy">브라우저</div>
+    <div class="abs sm cy" style="left:28px;top:24px;font-weight:700">받은 12건을 차트로 표시만</div>
+    <div id="minichart" class="abs" style="left:60px;right:60px;top:70px;bottom:0"></div></div>
+  <div class="abs st3" style="left:880px;top:725px;width:260px;text-align:center"><span class="chip y">12건<br>수 KB</span></div>
+  <div id="dots"></div>
+</section>
+
+<!-- 10 비즈니스 로직 -->
+<section class="slide" data-steps="3">
+  <div class="hd"><div class="tag o">해결 ① · 유형 3</div><h2>비즈니스 로직: 브라우저의 계산은 믿을 수 없다</h2><div class="pg">p.471~473</div></div>
+  <div class="card in" style="left:110px;top:250px;width:580px;height:600px">
+    <div class="sm" style="font-weight:700;margin-bottom:16px"><span class="re">나쁜 예</span> · 브라우저에서 할인 계산</div>
+    <div class="rc strike">
+      <div class="r"><span>상품 금액</span><span class="tamper"><span class="old">100,000원</span><span class="new">100원</span></span></div>
+      <div class="r"><span>프리미엄 회원 10%</span><span class="tamper"><span class="old">−10,000원</span><span class="new">−10원</span></span></div>
+      <div class="r"><span>WELCOME20 쿠폰 20%</span><span class="tamper"><span class="old">−20,000원</span><span class="new">−20원</span></span></div>
+      <div class="r"><span>5만원 초과 할인</span><span class="tamper"><span class="old">−5,000원</span><span class="new">0원</span></span></div>
+      <div class="r tot"><span>결제 금액</span><span class="tamper"><span class="old">65,000원</span><span class="new">70원?!</span></span></div>
+    </div>
+  </div>
+  <div class="code st1" style="position:absolute;left:740px;top:250px;width:520px;height:600px;padding-top:20px;font-size:21px">
+<span class="sm" style="font-family:'Noto Sans KR';color:var(--re);font-weight:700">개발자 도구 · Console</span>
+<span class="cm">// 회원 등급 바꾸기</span>
+user.membershipLevel
+  = <span class="s">'premium'</span>
+
+<span class="cm">// 가격 바꾸기</span>
+items[<span class="n">0</span>].price = <span class="n">100</span>
+
+<span class="cm">// 쿠폰 끼워 넣기</span>
+coupons.push(<span class="s">'WELCOME20'</span>)
+<span style="font-family:'Noto Sans KR';color:var(--re);font-weight:700">→ 계산이 클라이언트에 있으면
+  조작한 값으로 계산된다</span></div>
+  <div class="abs st2" style="left:1310px;top:250px;width:500px;height:600px">
+    <div class="flowbox" style="top:0;border-color:var(--cy);background:rgba(88,196,220,.07)"><b class="cy">클라이언트</b><br>장바구니 items만 POST<br><span class="mono" style="font-size:20px">/api/cart/calculate</span></div>
+    <div class="arrow s v" style="left:248px;top:150px;height:40px"></div>
+    <div class="flowbox" style="top:210px;border-color:var(--or);background:rgba(244,162,91,.07)"><b class="or">서버</b><br>DB에서 회원 정보 조회<br>→ 할인 정책 적용 (discountService)<br>→ 소계 · 할인 · 합계 계산</div>
+    <div class="arrow s v" style="left:248px;top:420px;height:40px"></div>
+    <div class="flowbox" style="top:480px;border-color:var(--cy);background:rgba(88,196,220,.07)"><b class="cy">클라이언트</b><br>받은 결과를 표시만</div>
+  </div>
+  <div class="stamp st2" style="left:330px;top:770px;--d:.6s">서버가 다시 계산 → 조작 무효</div>
+  <div class="abs st3" style="left:110px;top:890px;width:1700px;display:flex;gap:18px;align-items:center">
+    <span class="chip y">할인 규칙이 바뀌어도 서버만 수정 · 클라이언트 재배포 불필요</span>
+    <span class="sm mu">※ 상품 가격도 서버 DB 기준으로 다시 확인해야 안전</span></div>
+</section>
+
+<!-- 11 무거운 라이브러리 -->
+<section class="slide" data-steps="1">
+  <div class="hd"><div class="tag o">해결 ① · 유형 4</div><h2>무거운 라이브러리 작업은 서버에서</h2><div class="pg">p.473~474</div></div>
+  <div class="box c in shrink" style="left:110px;top:280px;width:700px;height:540px"><div class="blab cy">클라이언트 번들</div></div>
+  <div class="box s in" style="left:1110px;top:280px;width:700px;height:540px"><div class="blab or">서버</div>
+    <div class="abs sm or" style="left:30px;bottom:30px;font-weight:700">마크다운 → HTML 변환 · 새니타이징</div></div>
+  <div class="lib" style="left:140px;top:330px;width:640px;background:var(--panel2);border:3px solid var(--line)">앱 코드 <span class="sm mu">ArticleContent</span></div>
+  <div class="lib mv" style="left:140px;top:460px;width:640px">marked <span>50KB</span></div>
+  <div class="lib mv" style="left:140px;top:590px;width:640px">DOMPurify <span>45KB</span></div>
+  <div class="abs st1" style="left:140px;top:620px;--d:1.3s"><span class="chip y" style="font-size:34px">클라이언트 번들 약 −95KB</span></div>
+  <div class="arrow c st1 l" style="left:830px;top:420px;width:260px;--d:1.4s"></div>
+  <div class="abs st1 sm cy" style="left:840px;top:360px;width:260px;text-align:center;font-weight:700;--d:1.4s">완성된 HTML만</div>
+  <div class="abs sm mu in" style="left:110px;top:860px;width:1700px;--d:.3s">이미지 변환, PDF 생성(jsPDF 약 200KB), 복잡한 수식 계산도 같은 유형 · 게시글을 읽기만 하는 사용자도 두 라이브러리를 받던 상황</div>
+</section>
+
+<!-- 12 오버/언더 페치 -->
+<section class="slide" data-steps="2">
+  <div class="hd"><div class="tag o">해결 ② · 11.2 API 응답 최적화</div><h2>REST API의 두 가지 낭비</h2><div class="pg">p.474~476</div></div>
+  <div class="abs in" style="left:110px;top:236px;font-size:30px;font-weight:900">오버 페치 <span class="mu" style="font-size:24px;font-weight:500">필요보다 많이 받음</span></div>
+  <div class="abs in" style="left:110px;top:300px;width:250px;height:420px;border:3px solid var(--line);border-radius:32px;background:#1B1E24;padding:30px 20px;text-align:center">
+    <div class="sm mu">프로필 화면</div>
+    <div style="width:110px;height:110px;border-radius:50%;background:rgba(255,216,102,.25);border:3px solid var(--ye);margin:30px auto 18px"></div>
+    <div style="font-size:30px;font-weight:900" class="ye">김철수</div>
+    <div class="sm mu" style="margin-top:40px">필요: 이름, 아바타</div></div>
+  <div class="arrow c in l" style="left:375px;top:500px;width:60px"></div>
+  <div class="code in" style="position:absolute;left:450px;top:300px;width:470px;height:500px;padding:22px 26px;--d:.2s"><span class="cm" style="font-size:20px">GET /api/users/123</span>
+<span class="jl ok">"name": "김철수",</span><span class="jl ok">"avatarUrl": "...",</span><span class="jl x">"email": "...",</span><span class="jl x">"orders": [ … 120건 ],</span><span class="jl x">"addresses": [ … ],</span><span class="jl x">"points": 15200,</span><span class="jl x">"coupons": [ … ],</span><span class="jl x">"settings": { … }</span></div>
+  <div class="abs st1" style="left:110px;top:830px;width:820px;--d:.4s"><span class="chip r">대역폭 낭비 + 필요한 것만 골라내는 코드까지 클라이언트가 떠안음</span></div>
+  <div class="abs" style="left:1000px;top:230px;width:4px;height:760px;background:var(--line)"></div>
+  <div class="abs st2" style="left:1060px;top:236px;font-size:30px;font-weight:900">언더 페치 <span class="mu" style="font-size:24px;font-weight:500">한 번으로 부족해 여러 번 요청</span></div>
+  <div class="abs st2 sm mu" style="left:1060px;top:300px">화면 구성이 바뀌었는데 엔드포인트는 고정</div>
+  <div class="abs st2 mono" style="left:1060px;top:370px;font-size:21px;line-height:72px;color:var(--mute)">/users/123<br>/orders?user=123<br>/reviews?user=123</div>
+  <div class="wf" style="left:1410px;top:380px;--w:140px;--d:.3s;background:var(--cy)">요청 1</div>
+  <div class="wf" style="left:1550px;top:452px;--w:140px;--d:1.1s;background:var(--cy)">요청 2</div>
+  <div class="wf" style="left:1690px;top:524px;--w:120px;--d:1.9s;background:var(--cy)">요청 3</div>
+  <div class="abs st2" style="left:1060px;top:640px;width:750px;height:150px;border-radius:16px;border:3px dashed var(--cy);display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:700;--d:2.6s"><span class="cy">클라이언트에서 세 응답을 조합</span></div>
+  <div class="abs st2" style="left:1060px;top:830px;width:750px;--d:2.9s"><span class="chip r">요청 횟수 ↑ · 조합 로직이 클라이언트에</span></div>
+</section>
+
+<!-- 13 BFF -->
+<section class="slide" data-steps="3">
+  <div class="hd"><div class="tag o">해결 ② · BFF</div><h2>BFF: 화면 하나를 위한 전용 백엔드</h2><div class="pg">p.475</div></div>
+  <div class="node in" style="left:110px;top:280px;width:280px;height:190px;border-color:var(--cy);color:var(--cy);font-size:32px">클라이언트<span class="sm mu" style="font-weight:500">프로필 화면</span></div>
+  <div class="arrow c in" style="left:400px;top:330px;width:280px;--d:.3s"></div>
+  <div class="abs in sm cy" style="left:420px;top:280px;--d:.3s">요청 1번</div>
+  <div class="node in" style="left:700px;top:260px;width:340px;height:230px;border-color:var(--or);color:var(--or);font-size:34px;background:rgba(244,162,91,.08);--d:.1s">BFF<span class="sm mu" style="font-weight:500">Backend for Frontend</span><span class="mono" style="font-size:20px;color:var(--ink);font-weight:400;margin-top:6px">/bff/user-profile</span></div>
+  <div class="arrow s in" style="left:1050px;top:322px;width:420px;--d:.35s"></div>
+  <div class="arrow s in" style="left:1050px;top:440px;width:425px;--tf:rotate(11deg);--d:.35s"></div>
+  <div class="box s in" style="left:1490px;top:230px;width:320px;height:215px;--d:.2s"><div class="blab or">userService</div>
+    <div class="abs mono st1" style="left:24px;top:30px;font-size:21px;line-height:1.5"><span class="fld ok">name</span><span class="fld ok">profileImage</span><span class="fld ok">orderCount</span><span class="fld x">email · phone</span><span class="fld x">addresses · points</span></div></div>
+  <div class="box s in" style="left:1490px;top:485px;width:320px;height:140px;--d:.25s"><div class="blab or">orderService</div>
+    <div class="abs mono st1" style="left:24px;top:30px;font-size:21px;line-height:1.5;--d:.3s"><span class="fld ok">orders[0].date</span><span class="fld x">orders[1..n]</span><span class="fld x">items · payment</span></div></div>
+  <div class="pkt st2" style="left:420px;top:380px;width:260px;border-color:var(--ye);color:var(--ye);--d:.8s"><span style="font-family:'Noto Sans KR';font-weight:700">← 4개 필드만</span><br>name<br>avatarUrl<br>lastOrderDate<br>totalOrderCount</div>
+  <div class="code in" style="position:absolute;left:110px;top:650px;width:960px;height:350px;font-size:21px;padding:22px 28px;--d:.4s"><span class="ln" data-g="0">app.get(<span class="s">'/bff/user-profile'</span>, <span class="k">async</span> (req, res) =&gt; {</span><span class="ln" data-g="1">  <span class="k">const</span> user = <span class="k">await</span> userService.getUser(userId)</span><span class="ln" data-g="1">  <span class="k">const</span> orders = <span class="k">await</span> orderService.getRecentOrders(userId)</span><span class="ln" data-g="2">  <span class="k">const</span> responseData = {</span><span class="ln" data-g="2">    name: user.name, avatarUrl: user.profileImage,</span><span class="ln" data-g="2">    lastOrderDate: orders.length &gt; <span class="n">0</span> ? orders[<span class="n">0</span>].date : <span class="k">null</span>,</span><span class="ln" data-g="2">    totalOrderCount: user.orderCount }</span><span class="ln" data-g="2">  res.json(responseData)</span><span class="ln" data-g="0">})</span></div>
+  <div class="abs st1 sm or" style="left:1120px;top:660px;width:690px;font-weight:700;--d:.5s">마이크로서비스 2곳을 BFF가 대신 호출하고 조합</div>
+  <div class="abs st2 sm" style="left:1120px;top:720px;width:690px;--d:1s"><span class="ye" style="font-weight:700">화면에 필요한 필드만 골라 내려줌</span><br><span class="mu">페이로드 ↓ · 클라이언트 가공 로직 없음</span></div>
+  <div class="abs st3" style="left:1120px;top:850px;width:690px;display:flex;flex-direction:column;gap:16px">
+    <span class="chip c">클라이언트: 받은 그대로 UI에 바인딩</span>
+    <span class="chip s">Next.js API Routes로 별도 서버 없이 구현</span></div>
+</section>
+
+<!-- 14 GraphQL -->
+<section class="slide" data-steps="4">
+  <div class="hd"><div class="tag o">해결 ② · GraphQL</div><h2>GraphQL: 쿼리의 모양 = 응답의 모양</h2><div class="pg">p.476</div></div>
+  <div class="abs in sm cy" style="left:110px;top:236px;font-weight:700">클라이언트 요청 · GraphQL Query</div>
+  <div class="code q in" style="position:absolute;left:110px;top:290px;width:700px;height:470px;font-size:26px"><span class="ln">query {</span><span class="ln">  user(id: <span class="s">"123"</span>) {</span><span class="ln d q1">    name</span><span class="ln d q2">    avatarUrl</span><span class="ln d q3">    recentOrders(limit: <span class="n">1</span>) {</span><span class="ln d q3">      date</span><span class="ln d q3">    }</span><span class="ln">  }</span><span class="ln">}</span></div>
+  <div class="abs in" style="left:830px;top:420px;width:260px;text-align:center;--d:.2s"><div class="sm mu" style="margin-bottom:12px">POST /graphql</div><div class="arrow c" style="position:relative;width:230px;margin-left:10px"></div><div class="sm ye st4" style="margin-top:20px;font-weight:700">요청 단 1번</div></div>
+  <div class="abs in sm or" style="left:1110px;top:236px;font-weight:700;--d:.1s">서버 응답 · JSON</div>
+  <div class="code r in" style="position:absolute;left:1110px;top:290px;width:700px;height:470px;font-size:26px;--d:.1s"><span class="ln">{ <span class="s">"data"</span>: {</span><span class="ln">  <span class="s">"user"</span>: {</span><span class="ln d q1">    <span class="s">"name"</span>: <span class="s">"김철수"</span>,</span><span class="ln d q2">    <span class="s">"avatarUrl"</span>: <span class="s">"…/avatar.jpg"</span>,</span><span class="ln d q3">    <span class="s">"recentOrders"</span>: [</span><span class="ln d q3">      { <span class="s">"date"</span>: <span class="s">"2023-10-27"</span> }</span><span class="ln d q3">    ]</span><span class="ln">  }</span><span class="ln">} }</span></div>
+  <div class="abs st4" style="left:110px;top:800px;width:1700px;height:180px;border-radius:18px;background:var(--panel);display:flex;align-items:center;gap:40px;padding:0 40px">
+    <div class="node" style="position:relative;width:260px;height:110px;border-color:var(--or);color:var(--or);font-size:26px">GraphQL 서버</div>
+    <div class="mid" style="flex:1">필드마다 <b class="or">리졸버(Resolver)</b>가 데이터를 조회하고 조합<br><span class="mu sm">→ 클라이언트가 하던 가공 부담을 서버로 · 오버 페치와 언더 페치를 동시에 해결</span></div>
+  </div>
+</section>
+
+<!-- 15 비교 -->
+<section class="slide" data-steps="2">
+  <div class="hd"><div class="tag o">해결 ② · 정리</div><h2>REST · BFF · GraphQL, 누가 응답을 정하나</h2><div class="pg">노션 정리</div></div>
+  <table class="tbl in">
+    <thead><tr><th></th><th class="mu">일반 REST API</th><th class="or">BFF</th><th class="cy">GraphQL</th></tr></thead>
+    <tbody>
+      <tr class="st1"><th>응답 구조 결정</th><td>서버</td><td class="or">프론트엔드 전용 서버</td><td class="cy">클라이언트가 필드 선택</td></tr>
+      <tr class="st1" style="--d:.2s"><th>데이터 형태</th><td>미리 정의된 구조</td><td>화면에 맞춘 구조</td><td>요청한 필드에 맞춘 구조</td></tr>
+      <tr class="st2"><th>여러 서비스 데이터 조합</th><td>클라이언트 또는 서버</td><td class="or">BFF 서버</td><td class="or">GraphQL 서버</td></tr>
+      <tr class="st2" style="--d:.2s"><th>주요 목적</th><td>리소스 제공</td><td>맞춤형 데이터 제공</td><td>유연한 데이터 요청</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- 16 고려사항 -->
+<section class="slide" data-steps="4">
+  <div class="hd"><div class="tag o">해결 ② · 도입 시 고려사항</div><h2>공짜는 아니다</h2><div class="pg">p.477</div></div>
+  <div class="card in" style="left:110px;top:230px;width:820px;height:600px">
+    <div class="big or">BFF</div>
+    <div class="mini" style="left:40px;top:120px;width:150px;height:64px;border-color:var(--cy);color:var(--cy)">웹</div>
+    <div class="mini" style="left:40px;top:210px;width:150px;height:64px;border-color:var(--cy);color:var(--cy)">iOS</div>
+    <div class="mini" style="left:40px;top:300px;width:150px;height:64px;border-color:var(--cy);color:var(--cy)">Android</div>
+    <div class="abs cut" style="left:195px;top:150px;width:120px;height:4px;background:var(--mute);transform:rotate(25deg);transform-origin:left"></div>
+    <div class="abs cut" style="left:195px;top:242px;width:110px;height:4px;background:var(--mute)"></div>
+    <div class="abs cut" style="left:195px;top:332px;width:120px;height:4px;background:var(--mute);transform:rotate(-25deg);transform-origin:left"></div>
+    <div class="mini bffbox" style="left:310px;top:190px;width:170px;height:110px;border-color:var(--or);color:var(--or);font-size:28px">BFF</div>
+    <div class="abs cut" style="left:485px;top:242px;width:90px;height:4px;background:var(--mute)"></div>
+    <div class="mini" style="left:580px;top:190px;width:190px;height:110px;border-color:var(--or);color:var(--or)">서비스들</div>
+    <div class="abs st1 re" style="left:290px;top:320px;font-size:26px;font-weight:900;--d:.3s">단일 장애 지점 (SPOF)</div>
+    <div class="abs sm" style="left:40px;top:400px;line-height:1.75">
+      <div>· 서버 계층 추가 → 운영 복잡도 ↑</div>
+      <div>· 플랫폼마다 BFF를 두면 유지보수 비용 ↑</div>
+      <div>· 백엔드 API가 바뀌면 BFF도 함께 수정</div></div>
+  </div>
+  <div class="card in" style="left:990px;top:230px;width:820px;height:600px;--d:.1s">
+    <div class="big cy">GraphQL</div>
+    <div class="abs sm" style="left:40px;top:100px;font-weight:700">N+1 쿼리 문제</div>
+    <div class="mini" style="left:40px;top:160px;width:180px;height:80px;border-color:var(--or);color:var(--or)">리졸버</div>
+    <div class="mini" style="left:600px;top:160px;width:180px;height:300px;border-color:var(--or);color:var(--or);font-size:26px">DB</div>
+    <div class="abs mono sm" style="left:240px;top:150px;font-size:19px">users 조회 1번</div>
+    <div class="abs" style="left:225px;top:196px;width:360px;height:3px;background:var(--or)"></div>
+    <div id="nq"></div>
+    <div class="abs st2 re" style="left:40px;top:470px;font-size:26px;font-weight:900;--d:.9s">orders 조회 N번 → 쿼리 1 + N번</div>
+    <div class="mini st3" style="left:40px;top:290px;width:180px;height:80px;border-color:var(--ye);color:var(--ye);background:rgba(255,216,102,.1)">DataLoader</div>
+    <div class="abs st3" style="left:225px;top:330px;width:360px;height:6px;background:var(--ye);--d:.4s"></div>
+    <div class="abs st3 mono" style="left:240px;top:280px;font-size:19px;color:var(--ye);--d:.4s">userId IN (1,2,3,4,5) · 1번</div>
+    <div class="abs st3 ye" style="left:40px;top:470px;width:740px;font-size:26px;font-weight:900;background:var(--panel);--d:.7s">배칭으로 묶어서 → 쿼리 1 + 1번</div>
+    <div class="abs sm mu" style="left:40px;top:530px">학습 곡선 · 쿼리 깊이 제한 필요 · REST보다 어려운 캐싱</div>
+  </div>
+  <div class="abs st4" style="left:110px;top:870px;width:1700px;height:110px;border-radius:18px;background:rgba(255,216,102,.1);border:3px solid var(--ye);display:flex;align-items:center;padding:0 36px;gap:30px;font-size:27px;font-weight:700">
+    <span class="ye" style="font-size:30px;font-weight:900">점진적 도입</span>
+    <span><b class="or">BFF</b> Next.js API Routes · 리믹스 loader부터</span>
+    <span><b class="cy">GraphQL</b> 문제 있는 화면부터 검증 후 확대</span></div>
+</section>
+
+<!-- 17 정리 -->
+<section class="slide" data-steps="1">
+  <div class="hd"><div class="tag">정리 · 11.2</div><h2>무거운 일은 서버로, 클라이언트는 가볍게</h2></div>
+  <div class="sumrow in out1" style="top:290px"><span class="or" style="font-weight:900;width:330px">① 로직을 서버로</span><span>데이터 변환 · 집계 · 비즈니스 로직 · 무거운 라이브러리</span></div>
+  <div class="sumrow in out1" style="top:470px;--d:.15s"><span class="or" style="font-weight:900;width:330px">② API 응답 최적화</span><span>BFF · GraphQL로 화면에 필요한 데이터만</span></div>
+  <div class="abs st1" style="left:110px;top:300px;width:1700px;text-align:center;--d:.4s">
+    <div style="font-size:60px;font-weight:900;line-height:1.35"><span class="or">가공과 조합</span>은 서버에서,<br>클라이언트는 <span class="cy">표시와 상호작용</span>만</div>
+    <div class="mid mu" style="margin-top:40px">번들 크기 ↓ · 네트워크 효율 ↑ · 메인 스레드 부담 ↓</div>
+  </div>
+  <div class="abs in mid" style="left:110px;top:720px;width:1700px;--d:.3s;text-align:center"><span class="ye">"서버가 할 수 있는 일은 클라이언트가 하지 않게 하라"</span> <span class="mu sm">단, 네트워크 왕복과 서버 비용은 트레이드오프</span></div>
+</section>
+
+<!-- 18 질문 -->
+<section class="slide" data-steps="2">
+  <div class="hd"><div class="tag">면접 질문</div><h2>같이 생각해 볼 질문</h2></div>
+  <div class="qa in" style="top:240px;height:340px">
+    <div class="qq"><b>Q1</b>useMemo로 이미 최적화했는데, 왜 로직을 서버로 옮기라고 하나요?</div>
+    <div class="an">useMemo는 같은 입력일 때 <b class="ye">재계산을 건너뛸 뿐</b>입니다. 첫 렌더링과 데이터가 바뀔 때의 계산, 원시 데이터 다운로드, lodash 같은 라이브러리 번들은 그대로 남습니다. 서버로 옮기면 그 연산과 라이브러리, 원시 데이터 전송이 <b class="ye">클라이언트에서 사라집니다</b>. 할인처럼 보안이 필요한 계산은 애초에 서버에서 해야 합니다.
+      <div class="cover c1">→ 키를 누르면 답이 열립니다</div></div>
+  </div>
+  <div class="qa in" style="top:620px;height:340px;--d:.15s">
+    <div class="qq"><b>Q2</b>오버 페치와 언더 페치는 무엇이고, BFF와 GraphQL은 각각 어떻게 해결하나요?</div>
+    <div class="an">오버 페치는 <b class="ye">필요보다 많이</b> 받는 것, 언더 페치는 한 번에 부족해 <b class="ye">여러 번 요청하고 조합</b>하는 것입니다. BFF는 화면 전용 서버가 여러 서비스를 대신 호출하고 조합해 <b class="or">화면에 맞춘 응답</b>을 주고, GraphQL은 클라이언트가 쿼리로 <b class="cy">필요한 필드만 지정</b>해 한 번에 받습니다.
+      <div class="cover c2">→ 키를 누르면 답이 열립니다</div></div>
+  </div>
+</section>
+
+<div id="bar"></div>
+</div>
+
+<script>
+{
+const stage=document.getElementById('stage');
+const slides=[...document.querySelectorAll('.slide')];
+let cur=0,step=0;
+function fit(){const s=Math.min(innerWidth/1920,innerHeight/1080);stage.style.transform='translate(-50%,-50%) scale('+s+')';}
+addEventListener('resize',fit);fit();
+
+/* 9: 점 애니메이션 */
+const dotsBox=document.getElementById('dots');
+const A=[],B=[];
+const counts=[8,10,9,11,12,9,10,11,8,10,12,10];
+(function(){
+  let h='';
+  for(let i=0;i<120;i++)h+='<div class="dot a"></div>';
+  for(let i=0;i<120;i++)h+='<div class="dot b"></div>';
+  dotsBox.innerHTML=h;
+  const all=dotsBox.children;
+  for(let i=0;i<120;i++){A.push(all[i]);B.push(all[120+i]);}
+  A.forEach((d,i)=>{d.style.left='238px';d.style.top='393px';
+    const ex=1180+(i%30)*20+(Math.random()*6-3), ey=478-Math.floor(i/30)*18;
+    d.dataset.tx=(ex-238)+'px';d.dataset.ty=(ey-393)+'px';d.style.transitionDelay=(i*14)+'ms';});
+  let k=0;
+  counts.forEach((c,m)=>{for(let j=0;j<c;j++){const d=B[k++];d.style.left='238px';d.style.top='798px';
+    const ex=420+m*36, ey=932-j*20;
+    d.dataset.tx=(ex-238)+'px';d.dataset.ty=(ey-798)+'px';d.style.transitionDelay=(k*10)+'ms';}});
+  const mc=document.getElementById('minichart');let mh='';
+  counts.forEach((c,m)=>{mh+='<div class="mb" style="left:'+(m*46)+'px;--h:'+(c*16)+'px;--d:'+(1.8+m*.06)+'s"></div>';});
+  mc.innerHTML=mh;
+})();
+function aggSet(st){
+  A.forEach(d=>{if(st>=1){d.style.opacity=1;d.style.transform='translate('+d.dataset.tx+','+d.dataset.ty+')';}else{d.style.opacity=0;d.style.transform='none';}});
+  B.forEach(d=>{if(st>=2){d.style.opacity=1;d.style.transform='translate('+d.dataset.tx+','+d.dataset.ty+')';}else{d.style.opacity=0;d.style.transform='none';}});
+}
+/* 16: N+1 화살표 */
+const nq=document.getElementById('nq');
+(function(){let h='';for(let i=0;i<5;i++){h+='<div class="nq" style="left:225px;top:'+(226+i*44)+'px;width:'+(360+i*6)+'px;transform:rotate('+(i*-1.5)+'deg);--d:'+(i*.15)+'s"></div>';}nq.innerHTML=h;})();
+/* 13: 코드 줄 강조 */
+function bffSet(sl,st){sl.querySelectorAll('.code .ln').forEach(l=>{const g=+l.dataset.g;l.classList.toggle('hl',(st===1&&g===1)||(st>=2&&g===2));l.classList.toggle('dimmed',st>=2&&g===1);});}
+
+const hooks={8:aggSet};
+function apply(){
+  slides.forEach((s,i)=>{s.classList.toggle('cur',i===cur);});
+  const s=slides[cur];
+  for(let k=1;k<=5;k++)s.classList.toggle('s'+k,step>=k);
+  if(hooks[cur])hooks[cur](step);
+  if(cur===12)bffSet(s,step);
+  document.getElementById('bar').style.width=((cur+1)/slides.length*100)+'%';
+  try{history.replaceState(null,'','#s'+(cur+1));}catch(e){}
+}
+function enter(i,st){
+  slides.forEach(s=>{s.classList.remove('on');for(let k=1;k<=5;k++)s.classList.remove('s'+k);});
+  cur=i;step=0;if(hooks[cur])hooks[cur](0);
+  const s=slides[cur];void s.offsetWidth;s.classList.add('on');
+  apply();
+  if(st){step=st;requestAnimationFrame(()=>requestAnimationFrame(apply));}
+}
+function next(){const max=+slides[cur].dataset.steps;if(step<max){step++;apply();}else if(cur<slides.length-1)enter(cur+1,0);}
+function prev(){if(step>0){step--;apply();}else if(cur>0)enter(cur-1,+slides[cur-1].dataset.steps);}
+function fs(){try{if(!document.fullscreenElement&&document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(()=>{});}catch(e){}}
+addEventListener('keydown',e=>{
+  if(e.key==='ArrowRight'||e.key===' '||e.key==='PageDown'||e.key==='Enter'){e.preventDefault();fs();next();}
+  else if(e.key==='ArrowLeft'||e.key==='PageUp'){e.preventDefault();fs();prev();}
+  else if(e.key==='r'||e.key==='R'){enter(cur,0);}
+  else if(e.key==='Home'){enter(0,0);}
+});
+addEventListener('click',()=>{fs();next();});
+const m=/^#s(\d+)$/.exec(location.hash);
+enter(m?Math.min(Math.max(+m[1]-1,0),slides.length-1):0,0);
+window.__go=(i,st)=>{enter(i,0);step=st;apply();};
+}
+</script>
+</body>
+</html>

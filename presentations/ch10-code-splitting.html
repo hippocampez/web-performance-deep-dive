@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>동적 import()가 번들을 쪼개는 원리</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{--page:#16181D;--stage:#23272F;--line:#404756;--ink:#F6F7F9;--muted:#99A1B3;--cyan:#58C4DC}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--page);color:var(--ink);font-family:"Noto Sans KR",system-ui,sans-serif}
+  .wrap{max-width:1180px;margin:0 auto;padding:20px 20px 28px}
+  .top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap}
+  .brand{font-size:14px;color:var(--muted)}
+  .brand b{color:var(--cyan);font-weight:500}
+  .dots{display:flex;gap:6px;align-items:center}
+  .dot{width:26px;height:6px;border-radius:3px;background:var(--line);border:0;cursor:pointer;padding:0}
+  .dot.on{background:var(--cyan)}
+  .dot.done{background:#3B6E7C}
+  .stage{background:var(--stage);border:1px solid var(--line);border-radius:14px;overflow:hidden;aspect-ratio:16/9;position:relative}
+  .stage svg{width:100%;height:100%;display:block}
+  .ctrl{display:flex;gap:8px;margin-top:14px;align-items:center;flex-wrap:wrap}
+  .btn{border:1px solid var(--line);background:#2B303B;color:var(--ink);border-radius:8px;padding:8px 14px;font-size:14px;cursor:pointer;font-family:inherit}
+  .btn:hover{border-color:var(--cyan)}
+  .btn.primary{background:var(--cyan);color:#16181D;border-color:var(--cyan);font-weight:500}
+  .meta{color:var(--muted);font-size:13px;margin-left:auto}
+  .wrap:fullscreen{max-width:none;padding:0;background:#000;display:flex;align-items:center;justify-content:center}
+  .wrap:fullscreen .top,.wrap:fullscreen .ctrl{display:none}
+  .wrap:fullscreen .stage{width:min(100vw,177.78vh);border:0;border-radius:0}
+
+  .mono{font-family:"JetBrains Mono",ui-monospace,monospace;white-space:pre}
+  .fi{opacity:0;animation:fi .55s ease forwards;animation-delay:var(--d,0s)}
+  .fo{animation:fo .45s ease forwards;animation-delay:var(--d,0s)}
+  .pop{opacity:0;transform-box:fill-box;transform-origin:center;animation:pop .5s cubic-bezier(.2,.9,.3,1.3) forwards;animation-delay:var(--d,0s)}
+  .drop{opacity:0;transform-box:fill-box;animation:drop .6s cubic-bezier(.2,.9,.3,1.2) forwards;animation-delay:var(--d,0s)}
+  .draw{stroke-dasharray:1;stroke-dashoffset:1;animation:draw .6s ease forwards;animation-delay:var(--d,0s)}
+  .grow{transform-box:fill-box;transform-origin:left center;transform:scaleX(0);animation:grow .7s ease forwards;animation-delay:var(--d,0s)}
+  .pulse{animation:pulse 1.4s ease-in-out infinite;animation-delay:var(--d,0s)}
+  .throw{opacity:0;animation:throw 1s cubic-bezier(.3,.7,.4,1) forwards;animation-delay:var(--d,0s)}
+  .click{transform-box:fill-box;transform-origin:center;animation:click .35s ease;animation-delay:var(--d,0s)}
+  .cursor{opacity:0;animation:cursor 1.1s ease forwards;animation-delay:var(--d,0s)}
+  @keyframes fi{to{opacity:1}}
+  @keyframes fo{to{opacity:0}}
+  @keyframes pop{0%{opacity:0;transform:scale(.6)}100%{opacity:1;transform:scale(1)}}
+  @keyframes drop{0%{opacity:0;transform:translateY(-60px)}100%{opacity:1;transform:translateY(0)}}
+  @keyframes draw{to{stroke-dashoffset:0}}
+  @keyframes grow{to{transform:scaleX(1)}}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  @keyframes throw{0%{opacity:1;transform:translateY(0)}100%{opacity:1;transform:translateY(var(--ty))}}
+  @keyframes click{50%{transform:scale(.9)}}
+  @keyframes cursor{0%{opacity:0;transform:translate(110px,80px)}25%{opacity:1}100%{opacity:1;transform:translate(0,0)}}
+  @media (prefers-reduced-motion: reduce){
+    .fi,.pop,.drop,.draw,.grow,.throw,.cursor{animation-duration:.01s}
+    .pulse{animation:none}
+  }
+</style>
+</head>
+<body>
+<div class="wrap" id="app">
+  <div class="top">
+    <div class="brand"><b>10.1</b> 동적 import()가 번들을 쪼개는 원리 · 프론트엔드 성능 최적화 스터디</div>
+    <div class="dots" id="dots"></div>
+  </div>
+  <div class="stage" id="stage"></div>
+  <div class="ctrl">
+    <button class="btn" id="prev">← 이전</button>
+    <button class="btn primary" id="next">다음 →</button>
+    <button class="btn" id="replay">다시 재생</button>
+    <button class="btn" id="fs">전체 화면</button>
+    <span class="meta" id="meta"></span>
+  </div>
+</div>
+
+<script>
+const C = {
+  bg:'#23272F', card:'#343A46', line:'#404756', ink:'#F6F7F9', muted:'#99A1B3', dark:'#16181D',
+  cyan:'#58C4DC', cyanBg:'rgba(88,196,220,.14)', orange:'#F5A35C', orangeBg:'rgba(245,163,92,.15)',
+  yellow:'#FFD866', red:'#F87171', redBg:'rgba(248,113,113,.14)', green:'#7EE787', greenBg:'rgba(126,231,135,.14)',
+  grayStroke:'#5A6275', code:'#16181D', codeInk:'#E6E8EF', codeMuted:'#7A8299', kw:'#C792EA', fn:'#82AAFF', str:'#C3E88D'
+};
+const defs = `<defs><marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>`;
+const svg = inner => `<svg viewBox="0 0 960 540" xmlns="http://www.w3.org/2000/svg" font-family="Noto Sans KR, sans-serif">${defs}${inner}</svg>`;
+const d = s => `style="--d:${s}s"`;
+const hdr = (part, title) => `
+  <text x="48" y="50" font-size="14" font-weight="500" fill="${C.cyan}">${part}</text>
+  <text x="48" y="86" font-size="27" font-weight="700" fill="${C.ink}">${title}</text>`;
+const kw=s=>`<tspan fill="${C.kw}">${s}</tspan>`, fn=s=>`<tspan fill="${C.fn}">${s}</tspan>`, st=s=>`<tspan fill="${C.str}">${s}</tspan>`, cm=s=>`<tspan fill="${C.codeMuted}">${s}</tspan>`;
+const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+
+/* ---------- 5단계용 그래프 ---------- */
+function node(x,y,w,title,sub,fill,stroke,ink,cls='pop',delay=0){
+  return `<g class="${cls}" ${d(delay)}>
+    <rect x="${x}" y="${y}" width="${w}" height="60" rx="10" fill="${fill}" stroke="${stroke}" stroke-width="1.3"/>
+    <text x="${x+w/2}" y="${y+(sub?25:31)}" text-anchor="middle" dominant-baseline="central" class="mono" font-size="17" font-weight="500" fill="${ink}">${title}</text>
+    ${sub?`<text x="${x+w/2}" y="${y+45}" text-anchor="middle" dominant-baseline="central" font-size="12" fill="${ink}" opacity=".8">${sub}</text>`:''}
+  </g>`;
+}
+function edge(path,delay,color=C.muted,dashed=false,cls){
+  if(dashed) return `<path d="${path}" fill="none" stroke="${color}" stroke-width="2" stroke-dasharray="7 6" marker-end="url(#ar)" class="${cls||'fi'}" ${d(delay)}/>`;
+  return `<path d="${path}" pathLength="1" fill="none" stroke="${color}" stroke-width="1.8" marker-end="url(#ar)" class="${cls||'draw'}" ${d(delay)}/>`;
+}
+function graph(t, split=false){
+  const iF=split?C.cyanBg:C.card, iS=split?C.cyan:C.grayStroke, iI=split?C.cyan:C.ink;
+  const cF=split?C.orangeBg:C.card, cS=split?C.orange:C.grayStroke, cI=split?C.orange:C.ink;
+  return `
+    ${edge('M210 270 L264 270', t[1])}
+    ${edge('M420 262 C450 262 450 150 474 150', t[3])}
+    ${edge('M420 278 C450 278 450 390 474 390', t[3])}
+    ${edge('M555 180 L555 234', t[5])}
+    ${edge('M630 150 L722 150', t[6], split?C.orange:C.muted, true, split?'pulse':'fi')}
+    ${split?'':`<text x="676" y="136" text-anchor="middle" class="mono fi" ${d(t[6])} font-size="13" fill="${C.muted}">import()</text>`}
+    ${node(60,240,150,'index.html','진입점',iF,iS,iI,'pop',t[0])}
+    ${node(270,240,150,'main.jsx','',iF,iS,iI,'pop',t[2])}
+    ${node(480,120,150,'App.jsx','',iF,iS,iI,'pop',t[4])}
+    ${node(480,240,150,'utils.js','',iF,iS,iI,'pop',t[5])}
+    ${node(480,360,150,'react','node_modules',iF,iS,iI,'pop',t[4])}
+    ${node(728,120,190,'ChartComponent','동적 import 대상',cF,cS,cI,'pop',t[6]+.2)}`;
+}
+const fiveSteps = [
+  ()=>`
+    <text x="40" y="70" font-size="15" fill="${C.muted}" class="fi">index.html에서 출발해 import 문을 따라가는 중…</text>
+    ${graph([.3,.8,1.1,1.6,1.9,2.6,3.2])}
+    <g class="fi" ${d(3.8)}>
+      <line x1="60" y1="478" x2="96" y2="478" stroke="${C.muted}" stroke-width="1.8"/>
+      <text x="106" y="483" font-size="14" fill="${C.muted}">정적 import (항상 필요)</text>
+      <line x1="300" y1="478" x2="336" y2="478" stroke="${C.muted}" stroke-width="2" stroke-dasharray="7 6"/>
+      <text x="346" y="483" font-size="14" fill="${C.muted}">동적 import() (필요할 때만)</text>
+    </g>`,
+  ()=>`
+    <rect x="40" y="90" width="610" height="370" rx="18" fill="${C.cyanBg}" stroke="${C.cyan}" stroke-width="1.2" stroke-dasharray="6 5" class="fi" ${d(.9)}/>
+    <rect x="708" y="90" width="230" height="370" rx="18" fill="${C.orangeBg}" stroke="${C.orange}" stroke-width="1.2" stroke-dasharray="6 5" class="fi" ${d(1.4)}/>
+    ${graph([0,0,0,0,0,0,0], true)}
+    <line x1="679" y1="70" x2="679" y2="480" stroke="${C.orange}" stroke-width="2.4" class="draw" pathLength="1" ${d(.3)}/>
+    <g class="pop" ${d(.6)}>
+      <rect x="619" y="38" width="120" height="32" rx="16" fill="${C.orange}"/>
+      <text x="679" y="54" text-anchor="middle" dominant-baseline="central" font-size="15" font-weight="700" fill="${C.dark}">청크 경계</text>
+    </g>
+    <text x="345" y="440" text-anchor="middle" font-size="16" font-weight="700" fill="${C.cyan}" class="fi" ${d(1.1)}>초기 청크 · 페이지 열 때 로드</text>
+    <text x="823" y="428" text-anchor="middle" font-size="16" font-weight="700" fill="${C.orange}" class="fi" ${d(1.6)}>지연 청크</text>
+    <text x="823" y="450" text-anchor="middle" font-size="14" fill="${C.orange}" class="fi" ${d(1.6)}>필요할 때 로드</text>`,
+  ()=>{
+    const card=(x,label,delay)=>`<g class="fi" ${d(delay)}>
+      <text x="${x}" y="78" font-size="17" font-weight="700" fill="${C.ink}">${label}</text>
+      <rect x="${x}" y="92" width="280" height="300" rx="12" fill="${C.code}" stroke="${C.line}"/></g>`;
+    const L=(x,y,txt,color,cls='',delay=0)=>`<text x="${x}" y="${y}" class="mono ${cls}" ${d(delay)} font-size="14" fill="${color}">${txt}</text>`;
+    return `
+      ${card(30,'① JSX → JS',0)}${card(340,'② 트리 셰이킹',1.6)}${card(650,'③ 압축 (minify)',3.4)}
+      <g class="fo" ${d(.9)}>${L(48,140,'// App.jsx',C.codeMuted,'fi',.2)}${L(48,170,'&lt;Chart data={d} /&gt;',C.fn,'fi',.3)}</g>
+      ${L(48,140,'// 변환 결과',C.codeMuted,'fi',1.1)}${L(48,170,'jsx(Chart, {',C.fn,'fi',1.1)}${L(48,192,'  data: d',C.codeInk,'fi',1.2)}${L(48,214,'})',C.fn,'fi',1.3)}
+      <text x="170" y="422" text-anchor="middle" font-size="14" fill="${C.muted}" class="fi" ${d(1.3)}>브라우저는 JSX를 못 읽는다</text>
+      ${L(358,140,'// utils.js',C.codeMuted,'fi',1.8)}${L(358,170,'export function format(n) {',C.kw,'fi',1.9)}${L(358,192,'  return n.toFixed(1)',C.codeInk,'fi',1.9)}${L(358,214,'}',C.kw,'fi',1.9)}
+      <g class="fo" ${d(3.0)}>
+        ${L(358,250,'export function unused() {',C.kw,'fi',2.0)}${L(358,272,"  return '안 씀'",C.codeInk,'fi',2.0)}${L(358,294,'}',C.kw,'fi',2.0)}
+        <rect x="356" y="245" width="232" height="2.5" fill="${C.red}" class="grow" ${d(2.4)}/>
+        <rect x="356" y="267" width="140" height="2.5" fill="${C.red}" class="grow" ${d(2.5)}/>
+        <rect x="356" y="289" width="12" height="2.5" fill="${C.red}" class="grow" ${d(2.6)}/>
+      </g>
+      <text x="480" y="422" text-anchor="middle" font-size="14" fill="${C.red}" class="fi" ${d(2.4)}>아무도 import 안 함 → 제거</text>
+      <g class="fo" ${d(4.6)}>${L(668,140,'function formatNumber(value) {',C.kw,'fi',3.6)}${L(668,162,'  const result = value * 2',C.codeInk,'fi',3.6)}${L(668,184,'  return result',C.codeInk,'fi',3.6)}${L(668,206,'}',C.kw,'fi',3.6)}</g>
+      ${L(668,140,'function f(e){return e*2}',C.fn,'fi',4.9)}
+      <g class="pop" ${d(5.2)}><rect x="730" y="404" width="120" height="30" rx="15" fill="${C.cyanBg}" stroke="${C.cyan}"/>
+      <text x="790" y="420" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="700" fill="${C.cyan}">77자 → 25자</text></g>`;
+  },
+  ()=>{
+    const row=(y,pre,hash,color,bg,delay,cls='drop')=>`<g class="${cls}" ${d(delay)}>
+      <rect x="190" y="${y}" width="580" height="58" rx="10" fill="${bg}" stroke="${color}" stroke-width="1.2"/>
+      <rect x="210" y="${y+14}" width="24" height="30" rx="3" fill="none" stroke="${color}"/>
+      <text x="252" y="${y+30}" dominant-baseline="central" class="mono" font-size="20" fill="${color}">${pre}<tspan fill="${C.yellow}" font-weight="500">${hash}</tspan>.js</text></g>`;
+    return `
+      <g class="fi"><text x="190" y="80" class="mono" font-size="16" fill="${C.muted}">dist/assets/</text><line x1="190" y1="92" x2="770" y2="92" stroke="${C.line}"/></g>
+      ${row(120,'index-','DNWgL9FK',C.cyan,C.cyanBg,.3)}
+      ${row(200,'vendor-react-','nf7bT_Uh',C.cyan,C.cyanBg,.8)}
+      <g class="fo" ${d(4.0)}>${row(280,'ChartComponent-','BLNUy8Dt',C.orange,C.orangeBg,1.3)}</g>
+      ${row(280,'ChartComponent-','Xk92aQ7p',C.orange,C.orangeBg,4.0,'fi')}
+      <rect x="186" y="276" width="588" height="66" rx="12" fill="none" stroke="${C.yellow}" stroke-width="2.5" class="fi" ${d(4.0)}/>
+      <text x="480" y="386" text-anchor="middle" font-size="16" fill="${C.yellow}" class="fi" ${d(2.2)}>노란색 = 파일 내용으로 만든 해시(지문)</text>
+      <g class="pop" ${d(3.2)}><rect x="320" y="408" width="320" height="38" rx="19" fill="${C.card}" stroke="${C.line}"/>
+      <text x="480" y="427" text-anchor="middle" dominant-baseline="central" font-size="15" fill="${C.ink}">ChartComponent 코드를 수정하면?</text></g>
+      <text x="480" y="482" text-anchor="middle" font-size="16" font-weight="700" fill="${C.orange}" class="fi" ${d(4.4)}>해시가 바뀜 → 이 파일만 새로 다운로드</text>`;
+  },
+  ()=>{
+    const L=(y,inner,cls='fi',delay=0)=>`<text x="90" y="${y}" class="mono ${cls}" ${d(delay)} font-size="18" fill="${C.codeInk}">${inner}</text>`;
+    return `
+      <text x="60" y="78" font-size="16" font-weight="700" fill="${C.ink}" class="fi">index-DNWgL9FK.js <tspan font-weight="400" fill="${C.muted}">(빌드 결과, 단순화)</tspan></text>
+      <rect x="60" y="94" width="840" height="200" rx="14" fill="${C.code}" stroke="${C.line}" class="fi"/>
+      ${L(140,`${kw('const')} ${fn('loadChart')} = ${kw('async')} () =&gt; {`)}
+      <g class="fo" ${d(2.2)}>
+        ${L(180,`  ${kw('const')} module = ${kw('await')} ${fn('import')}(${st("'./ChartComponent'")})`)}
+        <rect x="370" y="162" width="215" height="28" rx="5" fill="none" stroke="${C.yellow}" stroke-width="2" class="fi pulse" ${d(.6)}/>
+      </g>
+      ${L(180,`  ${kw('const')} module = ${kw('await')} ${fn('import')}(<tspan fill="${C.str}">'/assets/ChartComponent-<tspan fill="${C.yellow}" font-weight="500">BLNUy8Dt</tspan>.js'</tspan>)`,'fi',2.4)}
+      ${L(220,`  ${fn('setChartComponent')}(() =&gt; module.default)`)}
+      ${L(260,`}`)}
+      <g class="fi" ${d(.9)}><rect x="120" y="360" width="300" height="70" rx="10" fill="${C.card}" stroke="${C.grayStroke}"/>
+        <text x="270" y="388" text-anchor="middle" class="mono" font-size="16" fill="${C.ink}">./ChartComponent</text>
+        <text x="270" y="412" text-anchor="middle" font-size="13" fill="${C.muted}">소스 경로 · 배포 서버엔 없음</text></g>
+      <path d="M430 395 L494 395" fill="none" stroke="${C.orange}" stroke-width="2" marker-end="url(#ar)" class="draw" pathLength="1" ${d(1.6)}/>
+      <g class="pop" ${d(1.9)}><rect x="500" y="360" width="390" height="70" rx="10" fill="${C.orangeBg}" stroke="${C.orange}"/>
+        <text x="695" y="388" text-anchor="middle" class="mono" font-size="16" fill="${C.orange}">/assets/ChartComponent-<tspan fill="${C.yellow}">BLNUy8Dt</tspan>.js</text>
+        <text x="695" y="412" text-anchor="middle" font-size="13" fill="${C.orange}">실제로 배포된 파일 경로</text></g>
+      <path d="M695 356 C695 320 700 210 700 196" fill="none" stroke="${C.orange}" stroke-width="1.6" stroke-dasharray="5 5" marker-end="url(#ar)" class="fi" ${d(2.4)}/>
+      <text x="480" y="482" text-anchor="middle" font-size="16" fill="${C.muted}" class="fi" ${d(3.0)}>브라우저는 이 경로로 청크를 정확히 찾아 불러온다</text>`;
+  }
+];
+const fiveTitles=['의존성 그래프 분석','청크 분할 지점 식별','코드 변환 및 최적화','청크 생성 및 해시 추가','경로 재작성'];
+
+/* ---------- 슬라이드 ---------- */
+const slides = [
+/* 0 표지 */
+{ part:'표지', steps:1, draw:()=>svg(`
+  <text x="64" y="150" font-size="17" fill="${C.muted}" class="fi">프론트엔드 성능 최적화 스터디 · 10장 코드 스플리팅</text>
+  <text x="64" y="232" class="fi" ${d(.2)} font-size="50" font-weight="700" fill="${C.ink}"><tspan class="mono" font-weight="500" fill="${C.cyan}">import()</tspan>는</text>
+  <text x="64" y="300" font-size="46" font-weight="700" fill="${C.ink}" class="fi" ${d(.35)}>어떻게 번들을 쪼갤까</text>
+  <rect x="64" y="336" width="80" height="4" rx="2" fill="${C.cyan}" class="grow" ${d(.6)}/>
+  <g class="fi" ${d(1.0)}>
+    <rect x="640" y="150" width="240" height="90" rx="12" fill="${C.cyanBg}" stroke="${C.cyan}" stroke-width="1.3"/>
+    <text x="760" y="195" text-anchor="middle" dominant-baseline="central" class="mono" font-size="18" fill="${C.cyan}">bundle.js</text>
+  </g>
+  <g class="drop" ${d(1.7)}>
+    <rect x="640" y="290" width="140" height="70" rx="12" fill="${C.cyanBg}" stroke="${C.cyan}" stroke-width="1.3"/>
+    <text x="710" y="325" text-anchor="middle" dominant-baseline="central" class="mono" font-size="16" fill="${C.cyan}">index.js</text>
+  </g>
+  <g class="drop" ${d(2.0)}>
+    <rect x="800" y="290" width="80" height="70" rx="12" fill="${C.orangeBg}" stroke="${C.orange}" stroke-width="1.3"/>
+    <text x="840" y="325" text-anchor="middle" dominant-baseline="central" class="mono" font-size="16" fill="${C.orange}">chunk</text>
+  </g>
+  <line x1="790" y1="270" x2="790" y2="380" stroke="${C.orange}" stroke-width="2" stroke-dasharray="6 5" class="fi" ${d(1.5)}/>
+`)},
+/* 1 오프닝 */
+{ part:'오프닝', steps:1, draw:()=>svg(`
+  ${hdr('오프닝','import() 한 줄로, 초기 번들이 절반이 되었다')}
+  <text x="60" y="150" font-size="16" fill="${C.muted}" class="fi">정적 import</text>
+  <rect x="200" y="128" width="600" height="34" rx="6" fill="${C.grayStroke}" class="grow" ${d(.2)}/>
+  <text x="812" y="151" font-size="17" fill="${C.ink}" class="mono fi" ${d(.8)}>298.63KB</text>
+  <text x="60" y="214" font-size="16" fill="${C.cyan}" class="fi" ${d(1.0)}>동적 import()</text>
+  <rect x="200" y="192" width="291" height="34" rx="6" fill="${C.cyan}" class="grow" ${d(1.2)}/>
+  <text x="503" y="215" font-size="17" fill="${C.cyan}" class="mono fi" ${d(1.8)}>144.64KB</text>
+  <g class="pop" ${d(2.2)}>
+    <rect x="610" y="190" width="150" height="38" rx="19" fill="${C.cyan}"/>
+    <text x="685" y="209" text-anchor="middle" dominant-baseline="central" font-size="19" font-weight="700" fill="${C.dark}">−51.6%</text>
+  </g>
+  <text x="200" y="262" font-size="14" fill="${C.muted}" class="fi" ${d(2.4)}>Gzip 기준 100.06KB → 47.35KB · 초기 로드 크기 (책 398~399쪽 예제)</text>
+
+  <rect x="60" y="300" width="840" height="130" rx="12" fill="${C.code}" stroke="${C.line}" class="fi" ${d(2.8)}/>
+  <text x="84" y="344" class="mono fi" ${d(3.0)} font-size="17" fill="${C.red}">−  ${kw('import')} { Bar } ${kw('from')} ${st("'react-chartjs-2'")}       ${cm('// 파일 맨 위에서 항상')}</text>
+  <text x="84" y="392" class="mono fi" ${d(3.4)} font-size="17" fill="${C.green}">+  ${kw('const')} module = ${kw('await')} ${fn('import')}(${st("'./ChartComponent'")})  ${cm('// 버튼 클릭 시')}</text>
+  <text x="480" y="485" text-anchor="middle" font-size="22" font-weight="700" fill="${C.ink}" class="fi" ${d(4.0)}>무엇이 바뀐 걸까요?</text>
+`)},
+/* 2 정적 vs 동적 */
+{ part:'1 · 정적 vs 동적', steps:1, draw:()=>{
+  const row=(y,a,b,c,delay,hl)=>`<g class="fi" ${d(delay)}>
+    ${hl?`<rect x="60" y="${y-26}" width="840" height="42" rx="8" fill="${C.cyanBg}" stroke="${C.cyan}"/>`:''}
+    <text x="84" y="${y}" font-size="17" fill="${hl?C.cyan:C.muted}" font-weight="${hl?700:400}">${a}</text>
+    <text x="370" y="${y}" font-size="17" fill="${C.ink}">${b}</text>
+    <text x="640" y="${y}" font-size="17" fill="${C.ink}" class="${c.startsWith('Promise')?'mono':''}">${c}</text></g>`;
+  return svg(`
+  ${hdr('1 · 정적 vs 동적','겉모습은 비슷하지만, 의존성을 해결하는 시점이 다르다')}
+  <g class="fi" ${d(.1)}>
+    <text x="60" y="130" font-size="16" font-weight="700" fill="${C.ink}">정적 import</text>
+    <rect x="60" y="142" width="400" height="120" rx="12" fill="${C.code}" stroke="${C.line}"/>
+    <text x="80" y="180" class="mono" font-size="15" fill="${C.codeInk}">${kw('import')} { Header } ${kw('from')} ${st("'./Header'")}</text>
+    <text x="80" y="208" class="mono" font-size="15" fill="${C.codeInk}">${kw('import')} { Footer } ${kw('from')} ${st("'./Footer'")}</text>
+    <text x="80" y="244" font-size="13" fill="${C.codeMuted}">파일 맨 위 · 빌드할 때 전부 한 번들로</text>
+  </g>
+  <g class="fi" ${d(.5)}>
+    <text x="500" y="130" font-size="16" font-weight="700" fill="${C.orange}">동적 import()</text>
+    <rect x="500" y="142" width="400" height="120" rx="12" fill="${C.code}" stroke="${C.orange}"/>
+    <text x="520" y="180" class="mono" font-size="15" fill="${C.codeInk}">${kw('const')} module = ${kw('await')}</text>
+    <text x="520" y="208" class="mono" font-size="15" fill="${C.codeInk}">  ${fn('import')}(${st("'./Dashboard'")})</text>
+    <text x="520" y="244" font-size="13" fill="${C.codeMuted}">함수처럼 호출 · Promise를 돌려줌</text>
+  </g>
+  <g class="fi" ${d(.9)}>
+    <text x="370" y="314" font-size="14" fill="${C.muted}">정적 import</text>
+    <text x="640" y="314" font-size="14" fill="${C.orange}">동적 import()</text>
+    <line x1="60" y1="326" x2="900" y2="326" stroke="${C.line}"/>
+  </g>
+  ${row(366,'의존성 해결 시점','빌드 타임','런타임',1.2,true)}
+  ${row(416,'번들 구성','하나의 번들에 포함','별도 청크로 분리',1.6)}
+  ${row(466,'반환값','모듈 객체','Promise&lt;Module&gt;',2.0)}
+  `);
+}},
+/* 3 토글 */
+{ part:'1 · 정적 vs 동적', steps:2, draw:(s)=>{
+  const names=['React','Header','Footer','App','Chart.js'];
+  const top = names.map((n,i)=>{
+    const lazy = s===1 && i===4;
+    const x=80+i*165;
+    return `<g><rect x="${x}" y="116" width="140" height="44" rx="8" fill="${lazy?C.orangeBg:C.card}" stroke="${lazy?C.orange:C.grayStroke}"/>
+      <text x="${x+70}" y="138" text-anchor="middle" dominant-baseline="central" class="mono" font-size="15" fill="${lazy?C.orange:C.ink}">${n}</text></g>`;
+  }).join('');
+  const mini=(x,n,color,bg,delay)=>`<g class="drop" ${d(delay)}><rect x="${x}" y="330" width="130" height="42" rx="8" fill="${bg}" stroke="${color}"/>
+      <text x="${x+65}" y="351" text-anchor="middle" dominant-baseline="central" class="mono" font-size="14" fill="${color}">${n}</text></g>`;
+  let body='';
+  if(s===0){
+    body = `<rect x="70" y="270" width="820" height="150" rx="16" fill="none" stroke="${C.grayStroke}" stroke-width="1.5" class="fi" ${d(.1)}/>
+      <text x="94" y="302" class="mono fi" ${d(.1)} font-size="16" fill="${C.ink}">app.js <tspan fill="${C.muted}" font-family="Noto Sans KR, sans-serif">· 하나의 번들 · 298.63KB</tspan></text>
+      ${names.map((n,i)=>mini(85+i*162,n,C.ink,C.card,.4+i*.25)).join('')}
+      <text x="480" y="478" text-anchor="middle" font-size="18" fill="${C.muted}" class="fi" ${d(1.8)}>빌드할 때 전부 한 상자에 → 차트를 안 봐도 첫 로딩에서 모두 다운로드</text>`;
+  } else {
+    body = `<rect x="70" y="270" width="620" height="150" rx="16" fill="${C.cyanBg}" stroke="${C.cyan}" stroke-width="1.3" class="fi" ${d(.6)}/>
+      <text x="94" y="302" class="mono fi" ${d(.6)} font-size="16" fill="${C.cyan}">index.js <tspan font-family="Noto Sans KR" fill="${C.cyan}">· 초기 로드</tspan></text>
+      ${names.slice(0,4).map((n,i)=>mini(90+i*148,n,C.cyan,'rgba(88,196,220,.12)',.7+i*.12)).join('')}
+      <line x1="712" y1="250" x2="712" y2="440" stroke="${C.orange}" stroke-width="2.4" class="draw" pathLength="1" ${d(.1)}/>
+      <g class="pop" ${d(.3)}><rect x="652" y="232" width="120" height="30" rx="15" fill="${C.orange}"/>
+        <text x="712" y="247" text-anchor="middle" dominant-baseline="central" class="mono" font-size="14" font-weight="500" fill="${C.dark}">import()</text></g>
+      <rect x="734" y="270" width="156" height="150" rx="16" fill="${C.orangeBg}" stroke="${C.orange}" stroke-width="1.3" class="fi" ${d(1.2)}/>
+      <text x="750" y="302" font-size="14" fill="${C.orange}" class="fi" ${d(1.2)}>별도 청크 · 클릭 시</text>
+      ${mini(747,'Chart.js',C.orange,'rgba(245,163,92,.18)',1.4)}
+      <text x="480" y="478" text-anchor="middle" font-size="18" fill="${C.ink}" class="fi" ${d(1.9)}>import()는 번들러에게 <tspan fill="${C.orange}" font-weight="700">"여기서 잘라라"</tspan>라고 지시하는 명령</text>`;
+  }
+  return svg(`${hdr('1 · 정적 vs 동적', s===0?'정적 import: 전부 한 상자에':'동적 import(): 그 지점에서 상자를 나눈다')}${top}${body}
+    <text x="900" y="50" text-anchor="end" font-size="13" fill="${C.muted}">${s===0?'다음 → 동적으로 바꾸기':''}</text>`);
+}},
+/* 4 5단계 */
+{ part:'2 · 빌드 타임', steps:5, draw:(s)=>svg(`
+  ${hdr('2 · 빌드 타임: 비트(롤업)가 쪼개는 5단계', `<tspan fill="${C.cyan}">${s+1}/5</tspan>  ${fiveTitles[s]}`)}
+  <g transform="translate(46,82) scale(0.9)">${fiveSteps[s]()}</g>
+`)},
+/* 5 빌드 결과 */
+{ part:'2 · 빌드 타임', steps:1, draw:()=>{
+  const W=300/298.63;
+  const f=(x,y,name,hash,size,desc,color,delay,lazy)=>`<g class="fi" ${d(delay)}>
+    <text x="${x}" y="${y}" class="mono" font-size="15" fill="${color}">${name}<tspan fill="${C.yellow}">${hash}</tspan>.js</text>
+    <text x="${x}" y="${y+22}" font-size="13" fill="${C.muted}">${desc}</text>
+    <rect x="${x}" y="${y+32}" width="${Math.max(4,size*W)}" height="12" rx="3" fill="${color}" opacity="${lazy?.85:1}" class="grow" ${d(delay+.15)}/>
+    <text x="${x+Math.max(4,size*W)+10}" y="${y+43}" class="mono" font-size="13" fill="${color}">${size}KB</text></g>`;
+  return svg(`
+  ${hdr('2 · 빌드 타임','빌드 결과물을 비교하면')}
+  <rect x="48" y="112" width="420" height="330" rx="14" fill="none" stroke="${C.line}" class="fi"/>
+  <text x="72" y="146" font-size="17" font-weight="700" fill="${C.ink}" class="fi">정적 import</text>
+  <text x="72" y="168" class="mono fi" font-size="13" fill="${C.muted}">dist/assets/</text>
+  ${f(72,206,'index-','c6UFU_cn',298.63,'React + Chart.js + 앱 코드 전부',C.muted,.3)}
+  <text x="72" y="410" font-size="15" fill="${C.ink}" class="fi" ${d(.6)}>초기 로드 <tspan class="mono" font-weight="500">298.63KB</tspan></text>
+
+  <rect x="492" y="112" width="420" height="330" rx="14" fill="none" stroke="${C.cyan}" class="fi" ${d(.8)}/>
+  <text x="516" y="146" font-size="17" font-weight="700" fill="${C.cyan}" class="fi" ${d(.8)}>동적 import()</text>
+  <text x="516" y="168" class="mono fi" ${d(.8)} font-size="13" fill="${C.muted}">dist/assets/</text>
+  ${f(516,206,'index-','DNWgL9FK',3.77,'앱 메인 코드',C.cyan,1.0)}
+  ${f(516,272,'vendor-react-','nf7bT_Uh',140.87,'React + ReactDOM (manualChunks로 분리)',C.cyan,1.3)}
+  ${f(516,338,'ChartComponent-','BLNUy8Dt',155.31,'Chart.js · 동적 로드',C.orange,1.6,true)}
+  <text x="516" y="425" font-size="15" fill="${C.cyan}" class="fi" ${d(2.0)}>초기 로드 <tspan class="mono" font-weight="500">144.64KB</tspan> <tspan fill="${C.muted}" font-size="13">(index + vendor-react)</tspan></text>
+  <text x="480" y="490" text-anchor="middle" font-size="18" fill="${C.ink}" class="fi" ${d(2.4)}>Chart.js 155KB가 <tspan fill="${C.orange}" font-weight="700">초기 번들에서 빠져나와</tspan> 별도 청크가 되었다</text>
+  `);
+}},
+/* 6 런타임 로드 */
+{ part:'3 · 런타임', steps:1, draw:()=>{
+  const row=(i,y,name,hash,when,x,w,color,delay)=>`<g class="fi" ${d(delay)}>
+    <text x="70" y="${y}" dominant-baseline="central" font-size="15" fill="${C.muted}">${i}</text>
+    <text x="96" y="${y}" dominant-baseline="central" class="mono" font-size="16" fill="${C.ink}">${name}<tspan fill="${C.yellow}">${hash}</tspan>${hash?'.js':''}</text>
+    <text x="440" y="${y}" dominant-baseline="central" font-size="14" fill="${C.muted}">${when}</text>
+    <rect x="${x}" y="${y-9}" width="${w}" height="18" rx="4" fill="${color}" class="grow" ${d(delay+.15)}/></g>`;
+  return svg(`
+  ${hdr('3 · 런타임','잘린 청크는 "필요한 순간"에 온다')}
+  <g class="fi"><text x="96" y="122" font-size="13" fill="${C.muted}">파일 (네트워크 탭)</text><text x="440" y="122" font-size="13" fill="${C.muted}">언제</text>
+    <text x="660" y="122" font-size="13" fill="${C.muted}">시간 →</text><line x1="60" y1="134" x2="900" y2="134" stroke="${C.line}"/></g>
+  ${row(1,162,'index.html','','즉시',660,36,C.cyan,.3)}
+  ${row(2,202,'index-','DNWgL9FK','즉시',696,50,C.cyan,.6)}
+  ${row(3,242,'vendor-react-','nf7bT_Uh','즉시',706,80,C.cyan,.9)}
+  <line x1="60" y1="266" x2="900" y2="266" stroke="${C.line}" class="fi" ${d(1.0)}/>
+  ${row(4,292,'ChartComponent-','BLNUy8Dt','버튼 클릭 시',820,62,C.orange,3.2)}
+  <rect x="56" y="272" width="848" height="40" rx="8" fill="none" stroke="${C.orange}" stroke-width="2" class="fi" ${d(3.2)}/>
+
+  <g class="fi" ${d(1.2)}>
+    <rect x="60" y="350" width="470" height="120" rx="12" fill="${C.card}"/>
+    <text x="80" y="380" font-size="14" font-weight="700" fill="${C.ink}">같은 import()라도 환경마다 요청하는 파일이 다르다</text>
+    <text x="80" y="412" font-size="14" fill="${C.muted}">개발 (dev)</text>
+    <text x="190" y="412" class="mono" font-size="14" fill="${C.ink}">GET /src/ChartComponent.jsx</text>
+    <text x="80" y="446" font-size="14" fill="${C.muted}">프로덕션</text>
+    <text x="190" y="446" class="mono" font-size="14" fill="${C.orange}">GET /assets/ChartComponent-<tspan fill="${C.yellow}">…</tspan>.js</text>
+  </g>
+  <g class="fi" ${d(1.6)}>
+    <rect x="610" y="350" width="290" height="120" rx="12" fill="${C.card}"/>
+    <text x="755" y="378" text-anchor="middle" font-size="13" fill="${C.muted}">사용자 화면</text>
+    <g class="click" ${d(2.9)}><rect x="695" y="396" width="120" height="38" rx="8" fill="${C.cyan}"/>
+      <text x="755" y="415" text-anchor="middle" dominant-baseline="central" font-size="15" font-weight="700" fill="${C.dark}">차트 보기</text></g>
+  </g>
+  <g class="cursor" ${d(1.9)}><path d="M780 418 L780 446 L787 439 L793 452 L798 450 L792 437 L802 437 Z" fill="#fff" stroke="${C.dark}" stroke-width="1.4" stroke-linejoin="round"/></g>
+  <text x="480" y="512" text-anchor="middle" font-size="16" fill="${C.orange}" font-weight="700" class="fi" ${d(3.4)}>클릭 → import() 실행 → 그때 4번 청크 다운로드</text>
+  `);
+}},
+/* 7 해시와 캐시 */
+{ part:'3 · 런타임', steps:3, draw:(s)=>{
+  const tag=(x,y,label,color,bg,delay)=>`<g class="pop" ${d(delay)}><rect x="${x}" y="${y-16}" width="150" height="32" rx="16" fill="${bg}" stroke="${color}"/>
+    <text x="${x+75}" y="${y}" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="700" fill="${color}">${label}</text></g>`;
+  const file=(y,pre,hash,color,bg,cls='',delay=0)=>`<g class="${cls}" ${d(delay)}><rect x="90" y="${y-28}" width="560" height="56" rx="10" fill="${bg}" stroke="${color}"/>
+    <text x="114" y="${y}" dominant-baseline="central" class="mono" font-size="19" fill="${color}">${pre}<tspan fill="${C.yellow}" font-weight="500">${hash}</tspan>.js</text></g>`;
+  const down=(l)=>[l||'다운로드',C.cyan,C.cyanBg], cache=['캐시 사용',C.green,C.greenBg], newD=['새로 다운로드',C.orange,C.orangeBg];
+  const states=[
+    {t:'첫 방문: 모두 다운로드', a:down(), b:down(), c:down('클릭 시 다운로드'), note:'처음 온 사용자는 필요한 파일을 받아 브라우저 캐시에 저장한다'},
+    {t:'재방문: 이름이 같으면 캐시 사용', a:cache, b:cache, c:cache, note:'파일 이름(해시)이 그대로 → 브라우저는 "전에 받은 파일"로 보고 다시 받지 않는다'},
+    {t:'ChartComponent만 수정해서 배포', a:cache, b:cache, c:newD, note:'바뀐 청크만 해시가 바뀐다 → 쪼갰기 때문에 캐시도 조각 단위로 지켜진다'}
+  ];
+  const S=states[s];
+  return svg(`
+  ${hdr('3 · 런타임', `해시와 캐시 · <tspan fill="${C.cyan}">${S.t}</tspan>`)}
+  <text x="90" y="136" class="mono fi" font-size="14" fill="${C.muted}">dist/assets/</text>
+  ${file(186,'index-','DNWgL9FK',C.cyan,C.cyanBg)}
+  ${file(266,'vendor-react-','nf7bT_Uh',C.cyan,C.cyanBg)}
+  ${s===2?`<g class="fo">${file(346,'ChartComponent-','BLNUy8Dt',C.orange,C.orangeBg)}</g>${file(346,'ChartComponent-','Xk92aQ7p',C.orange,C.orangeBg,'fi',.4)}
+    <rect x="86" y="314" width="568" height="64" rx="12" fill="none" stroke="${C.yellow}" stroke-width="2.5" class="fi" ${d(.4)}/>`
+    : file(346,'ChartComponent-','BLNUy8Dt',C.orange,C.orangeBg)}
+  ${tag(690,186,...S.a,.2)}${tag(690,266,...S.b,.35)}${tag(690,346,...S.c,s===2?.8:.5)}
+  <text x="480" y="440" text-anchor="middle" font-size="17" fill="${C.ink}" class="fi" ${d(.9)}>${S.note}</text>
+  <text x="480" y="480" text-anchor="middle" font-size="14" fill="${C.muted}" class="fi" ${d(1.1)}>해시 = 파일 내용으로 만든 지문 · 내용이 바뀌면 이름도 바뀐다</text>
+  `);
+}},
+/* 8 lazy 내부 */
+{ part:'4 · 리액트', steps:4, draw:(s)=>{
+  const lines=[
+    `${kw('function')} ${fn('lazy')}(loadComponent) {`,
+    `  ${kw('let')} status = ${st("'pending'")}`,
+    `  ${kw('let')} result`,
+    `  ${kw('let')} promise = ${fn('loadComponent')}().${fn('then')}(`,
+    `    (module) =&gt; { status = ${st("'success'")}`,
+    `                  result = module.default },`,
+    `    (error)  =&gt; { status = ${st("'error'")}`,
+    `                  result = error },`,
+    `  )`,
+    `  ${kw('return')} ${kw('function')} ${fn('LazyComponent')}(props) {`,
+    `    ${kw('if')} (status === ${st("'pending'")}) ${kw('throw')} promise`,
+    `    ${kw('if')} (status === ${st("'error'")})   ${kw('throw')} result`,
+    `    ${kw('const')} Component = result`,
+    `    ${kw('return')} &lt;Component {...props} /&gt;`,
+    `  }`, `}`
+  ];
+  const hl = [[1,3],[10],[4,5],[12,13]][s];
+  const y0=136, lh=22;
+  const code = lines.map((l,i)=>`<text x="62" y="${y0+i*lh}" class="mono" font-size="14" fill="${C.codeInk}">${l}</text>`).join('');
+  const hls = hl.map(i=>`<rect x="46" y="${y0+i*lh-16}" width="532" height="22" rx="4" fill="rgba(88,196,220,.2)" class="fi"/>
+      <rect x="46" y="${y0+i*lh-16}" width="3" height="22" fill="${C.cyan}" class="fi"/>`).join('');
+  const st0 = ['pending','pending','success','success'][s];
+  const lamp=(y,name,color,on)=>`<circle cx="672" cy="${y}" r="9" fill="${on?color:'none'}" stroke="${color}" stroke-width="2" ${on?'class="pop"':''}/>
+    <text x="692" y="${y}" dominant-baseline="central" class="mono" font-size="16" fill="${on?color:C.muted}" font-weight="${on?500:400}">${name}</text>`;
+  const info=[
+    ['① lazy() 호출', '바로 import()를 실행해 다운로드 시작', 'status를 pending으로 기억해 둔다'],
+    ['② 아직 다운로드 중에 렌더링', 'status가 pending → Promise를 throw', '"아직 준비 중"이라는 신호 (다음 장)'],
+    ['③ 다운로드 완료', 'status = success로 바뀌고', '파일의 module.default를 꺼내 보관'],
+    ['④ 다시 렌더링', '보관해 둔 진짜 컴포넌트를', 'props 그대로 넘겨 그린다']
+  ][s];
+  return svg(`
+  ${hdr('4 · 리액트', 'React.lazy() = 상태를 기억하는 import() 포장지')}
+  <rect x="40" y="108" width="550" height="370" rx="12" fill="${C.code}" stroke="${C.line}"/>
+  <text x="566" y="130" text-anchor="end" font-size="12" fill="${C.codeMuted}">단순화한 구현 (책 408쪽)</text>
+  ${hls}${code}
+  <text x="652" y="128" font-size="14" fill="${C.muted}">status</text>
+  ${lamp(160,'pending',C.yellow,st0==='pending')}
+  ${lamp(196,'success',C.green,st0==='success')}
+  ${lamp(232,'error',C.red,false)}
+  <g class="fi" ${d(.2)}>
+    <rect x="640" y="270" width="280" height="140" rx="12" fill="${C.card}"/>
+    <text x="660" y="304" font-size="16" font-weight="700" fill="${C.cyan}">${info[0]}</text>
+    <text x="660" y="340" font-size="15" fill="${C.ink}">${info[1]}</text>
+    <text x="660" y="368" font-size="15" fill="${C.ink}">${info[2]}</text>
+  </g>
+  ${s>=2?`<g class="${s===2?'pop':''}" ${d(.6)}><rect x="640" y="424" width="280" height="54" rx="10" fill="${C.orangeBg}" stroke="${C.orange}"/>
+    <text x="780" y="444" text-anchor="middle" dominant-baseline="central" font-size="14" fill="${C.orange}">module.default를 꺼내므로</text>
+    <text x="780" y="464" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="700" fill="${C.orange}">→ default export 필수</text></g>`:''}
+  <text x="40" y="510" font-size="14" fill="${C.muted}">${s<3?'다음 → 계속 진행':'정리: lazy는 동적 import()를 감싸 상태를 관리하는 래퍼 함수'}</text>
+  `);
+}},
+/* 9 throw / catch */
+{ part:'4 · 리액트', steps:4, draw:(s)=>{
+  const screen = [
+    `<text x="735" y="290" text-anchor="middle" font-size="16" fill="${C.muted}">대시보드 버튼 클릭!</text>`,
+    `<g class="fi" ${d(.9)}><text x="735" y="282" text-anchor="middle" font-size="22" fill="${C.ink}" class="pulse">로딩 중...</text>
+      <text x="735" y="316" text-anchor="middle" font-size="14" fill="${C.cyan}">Suspense의 fallback</text></g>`,
+    `<g class="fi" ${d(.2)}><text x="600" y="190" font-size="16" font-weight="700" fill="${C.ink}">Dashboard</text>
+      ${[60,110,80,140,100].map((h,i)=>`<rect x="${610+i*48}" y="${360-h}" width="30" height="${h}" rx="3" fill="${C.cyan}" class="grow" ${d(.3+i*.08)} style="--d:${.3+i*.08}s;transform-origin:bottom"/>`).join('')}
+      <text x="735" y="392" text-anchor="middle" font-size="14" fill="${C.green}">진짜 컴포넌트 렌더링</text></g>`,
+    `<g class="fi" ${d(1.1)}><text x="735" y="282" text-anchor="middle" font-size="22" font-weight="700" fill="${C.red}">로딩 실패</text>
+      <text x="735" y="316" text-anchor="middle" font-size="14" fill="${C.red}">ErrorBoundary의 fallback</text></g>`
+  ][s];
+  const sus = s===1, err = s===3;
+  const caption = [
+    '&lt;Dashboard /&gt;는 lazy 컴포넌트 · 아직 파일이 없다',
+    'pending → Promise를 throw → 가장 가까운 Suspense가 catch → fallback 표시',
+    'Promise가 끝나면 Suspense가 다시 렌더링 → 진짜 Dashboard 등장',
+    '청크 로딩 실패 → 에러를 throw → Suspense는 통과, ErrorBoundary가 catch'
+  ][s];
+  return svg(`
+  ${hdr('4 · 리액트', 'Promise를 던지면(throw), Suspense가 받는다(catch)')}
+  <rect x="60" y="112" width="420" height="340" rx="16" fill="${err?C.redBg:'none'}" stroke="${C.red}" stroke-width="${err?2.5:1.2}" stroke-dasharray="7 5"/>
+  <text x="84" y="142" class="mono" font-size="16" fill="${C.red}">&lt;ErrorBoundary&gt;</text>
+  <rect x="96" y="166" width="348" height="250" rx="14" fill="${sus?C.cyanBg:'none'}" stroke="${C.cyan}" stroke-width="${sus?2.5:1.2}" stroke-dasharray="7 5"/>
+  <text x="120" y="196" class="mono" font-size="16" fill="${C.cyan}">&lt;Suspense&gt;</text>
+  <rect x="180" y="336" width="180" height="54" rx="10" fill="${s===2?C.greenBg:C.orangeBg}" stroke="${s===2?C.green:C.orange}"/>
+  <text x="270" y="363" text-anchor="middle" dominant-baseline="central" class="mono" font-size="17" fill="${s===2?C.green:C.orange}">&lt;Dashboard /&gt;</text>
+  ${s===1?`<g class="throw" style="--d:.1s;--ty:-128px"><circle cx="270" cy="318" r="24" fill="${C.yellow}"/>
+      <text x="270" y="318" text-anchor="middle" dominant-baseline="central" font-size="11" font-weight="700" fill="${C.dark}">Promise</text></g>`:''}
+  ${s===3?`<g class="throw" style="--d:.1s;--ty:-178px"><circle cx="270" cy="318" r="24" fill="${C.red}"/>
+      <text x="270" y="318" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="700" fill="${C.dark}">Error</text></g>`:''}
+  <rect x="560" y="140" width="350" height="280" rx="14" fill="${C.card}" stroke="${C.line}"/>
+  <text x="580" y="166" font-size="12" fill="${C.muted}">사용자 화면</text>
+  ${screen}
+  <text x="480" y="496" text-anchor="middle" font-size="17" fill="${C.ink}" class="fi" ${d(.3)}>${caption}</text>
+  ${s===0?`<text x="900" y="50" text-anchor="end" font-size="13" fill="${C.muted}">다음 → 렌더링 시작</text>`:''}
+  `);
+}},
+/* 10 트레이드오프 */
+{ part:'마무리', steps:1, draw:()=>{
+  const crit=(x,y,t,b,delay)=>`<g class="fi" ${d(delay)}><rect x="${x}" y="${y}" width="410" height="62" rx="10" fill="${C.card}"/>
+    <text x="${x+18}" y="${y+26}" font-size="16" font-weight="700" fill="${C.cyan}">${t}</text>
+    <text x="${x+18}" y="${y+48}" font-size="14" fill="${C.ink}">${b}</text></g>`;
+  return svg(`
+  ${hdr('마무리', '그럼 무조건 쪼개면 좋을까?')}
+  <g class="fi" ${d(.1)}><rect x="60" y="110" width="410" height="78" rx="12" fill="${C.cyanBg}" stroke="${C.cyan}"/>
+    <text x="80" y="140" font-size="15" fill="${C.cyan}" font-weight="700">얻는 것</text>
+    <text x="80" y="168" font-size="16" fill="${C.ink}">초기 로드 −154KB (Gzip −52.7KB)</text></g>
+  <g class="fi" ${d(.4)}><rect x="490" y="110" width="410" height="78" rx="12" fill="${C.orangeBg}" stroke="${C.orange}"/>
+    <text x="510" y="140" font-size="15" fill="${C.orange}" font-weight="700">잃는 것</text>
+    <text x="510" y="168" font-size="16" fill="${C.ink}">클릭 후 청크 다운로드 대기 (느린 망에서 체감)</text></g>
+  <text x="60" y="228" font-size="15" fill="${C.muted}" class="fi" ${d(.7)}>쪼갤지 판단하는 4가지 기준</text>
+  ${crit(60,242,'사용 빈도','소수만 쓰는 기능일수록 효과적',.9)}
+  ${crit(490,242,'사용 시점','로드 직후 바로 필요하면 쪼개지 않기',1.1)}
+  ${crit(60,316,'리소스 크기','10KB 정도의 작은 모듈은 요청 비용이 더 클 수 있음',1.3)}
+  ${crit(490,316,'네트워크 환경','느린 망 사용자가 많으면 초기 번들 최소화',1.5)}
+  
+  `);
+}},
+/* 11 질문 */
+{ part:'스터디 질문', steps:3, draw:(s)=>{
+  const q=(y,n,lines,ans,show,delay)=>`
+    <g class="fi" ${d(delay)}>
+      <rect x="60" y="${y}" width="840" height="172" rx="14" fill="${C.card}"/>
+      <text x="84" y="${y+38}" font-size="19" font-weight="700" fill="${C.cyan}">Q${n}.</text>
+      ${lines.map((l,i)=>`<text x="128" y="${y+38+i*28}" font-size="18" font-weight="500" fill="${C.ink}">${l}</text>`).join('')}
+    </g>
+    ${show?`<g class="${show==='new'?'fi':''}" ${d(.1)}>
+      <line x1="84" y1="${y+96}" x2="876" y2="${y+96}" stroke="${C.line}"/>
+      ${ans.map((l,i)=>`<text x="84" y="${y+124+i*24}" font-size="15" fill="${C.green}">${l}</text>`).join('')}
+    </g>`:`<text x="84" y="${y+136}" font-size="14" fill="${C.muted}">다음 → 답 보기</text>`}`;
+  return svg(`
+  ${hdr('스터디 질문', '같이 생각해 봐요')}
+  ${q(110,1,['Chart 컴포넌트를 동적 import()로 바꿔 빌드하면,','번들러는 결과물에 어떤 변화를 만들까요?'],
+    ['분할 지점으로 표시 → ChartComponent와 Chart.js를 별도 청크로 분리 → 내용 기반 해시가 붙은','파일명 생성 → 코드 속 \'./ChartComponent\'를 \'/assets/ChartComponent-해시.js\'로 재작성'],
+    s>=1?(s===1?'new':'old'):false,.1)}
+  ${q(300,2,['React.lazy로 만든 컴포넌트를 Suspense로 감싸지 않으면','어떻게 될까요? 그 이유는 무엇일까요?'],
+    ['에러가 난다. lazy 컴포넌트는 로딩 전(pending)이면 Promise를 throw하는데,','이를 catch해서 fallback을 보여 줄 Suspense 경계가 없기 때문'],
+    s>=2?'new':false,.4)}
+  `);
+}}
+];
+
+/* ---------- 내비게이션 ---------- */
+let cur=0, step=0;
+const $=id=>document.getElementById(id);
+const dots=$('dots');
+slides.forEach((s,i)=>{const b=document.createElement('button');b.className='dot';b.title=(i+1)+'. '+s.part;b.onclick=()=>{cur=i;step=0;render()};dots.appendChild(b);});
+function render(){
+  const s=slides[cur];
+  $('stage').innerHTML=s.draw(step);
+  [...dots.children].forEach((b,i)=>{b.className='dot'+(i===cur?' on':i<cur?' done':'')});
+  $('meta').textContent=`${cur+1} / ${slides.length} · ${s.part}${s.steps>1?` · 단계 ${step+1}/${s.steps}`:''}   ← → 이동 · R 다시 재생`;
+  try{history.replaceState(null,'','#slide-'+(cur+1))}catch(e){}
+}
+function next(){ const s=slides[cur]; if(step<s.steps-1){step++;} else if(cur<slides.length-1){cur++;step=0;} render(); }
+function prev(){ if(step>0){step--;} else if(cur>0){cur--;step=slides[cur].steps-1;} render(); }
+$('next').onclick=next; $('prev').onclick=prev; $('replay').onclick=render;
+$('stage').onclick=next;
+$('fs').onclick=()=>{try{ if(document.fullscreenElement) document.exitFullscreen(); else $('app').requestFullscreen().catch(()=>{}); }catch(e){}};
+document.addEventListener('keydown',e=>{
+  if(e.key==='ArrowRight'||e.key===' '||e.key==='PageDown'){e.preventDefault();next();}
+  else if(e.key==='ArrowLeft'||e.key==='PageUp'){e.preventDefault();prev();}
+  else if(e.key==='r'||e.key==='R'){render();}
+});
+const m=/^#slide-(\d+)$/.exec(location.hash);
+if(m){cur=Math.min(+m[1]-1,slides.length-1);}
+render();
+</script>
+</body>
+</html>
